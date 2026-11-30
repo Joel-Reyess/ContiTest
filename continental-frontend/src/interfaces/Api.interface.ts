@@ -1378,3 +1378,79 @@ export interface DashboardProgramacionAnual {
     dias: DiaProgramacionAnual[];
     grupos: GrupoProgramacionAnual[];
 }
+
+// ===== Avance de la captura por bloque y por área (30-nov-2026) =====
+export interface AvanceFaltante {
+    nomina: string;
+    nombreCompleto: string;
+    nombreGrupo: string;
+    /** "Pendiente", "No respondió" o "Saltado" */
+    situacion: string;
+}
+
+export interface AvanceArea {
+    areaId: number;
+    nombreArea: string;
+    total: number;
+    capturaron: number;
+    pendientes: number;
+    noRespondieron: number;
+    saltados: number;
+    porcentajeCapturado: number;
+    faltantes: AvanceFaltante[];
+}
+
+export interface AvanceBloque {
+    /** "1", "2"... o "cola" */
+    clave: string;
+    numeroBloque: number | null;
+    esCola: boolean;
+    fechaInicio: string;
+    fechaFin: string;
+    /** "Por iniciar", "En curso" o "Terminado" */
+    situacion: string;
+    total: number;
+    capturaron: number;
+    pendientes: number;
+    noRespondieron: number;
+    saltados: number;
+    porcentajeCapturado: number;
+    areas: AvanceArea[];
+}
+
+export interface AvancePorBloqueResponse {
+    anio: number;
+    fechaConsulta: string;
+    bloques: AvanceBloque[];
+}
+
+// ===== Cruce de la plantilla contra el archivo de roles de SAP =====
+export interface EmpleadoCruceSap {
+    empleadoId: number;
+    nomina: string;
+    nombreCompleto: string;
+    nombreArea: string;
+    nombreGrupo: string;
+    enSap: boolean;
+    numeroBloque: number | null;
+    esBloqueCola: boolean;
+    estadoTurno: string | null;
+    diasCapturados: number;
+    diasEmpresa: number;
+}
+
+export interface CruceSapResponse {
+    anio: number;
+    fechaConsulta: string;
+    nominasEnSap: number;
+    activosEnApp: number;
+    sapConfiable: boolean;
+    aviso: string | null;
+    activosFueraDeSap: EmpleadoCruceSap[];
+    desactivadosEnApp: EmpleadoCruceSap[];
+}
+
+export interface CambiarEstatusCruceSapResponse {
+    cambiados: number;
+    omitidos: string[];
+}

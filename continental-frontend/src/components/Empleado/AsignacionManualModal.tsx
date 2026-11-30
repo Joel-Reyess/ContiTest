@@ -378,7 +378,9 @@ export const AsignacionManualModal: React.FC<AsignacionManualModalProps> = ({
                                 <p className="text-yellow-800 font-medium">No hay días disponibles para asignar</p>
                             </div>
                             <p className="text-sm text-yellow-700 mt-1">
-                                El empleado ya tiene asignados todos sus días de {anioCaptura}.
+                                {vacacionesData.resumen.diasAsignadosAutomaticamente + vacacionesData.resumen.diasProgramables === 0
+                                    ? `Por su antigüedad, a este empleado no le corresponden días por la empresa ni días a capturar en ${anioCaptura} (0 de 0). Por eso tampoco tiene turno en los bloques.`
+                                    : `El empleado ya tiene asignados todos sus días de ${anioCaptura}.`}
                                 {config?.anioProgramacionAnual && config.anioProgramacionAnual !== anioCaptura
                                     ? ` Para asignarle días de ${config.anioProgramacionAnual}, cierra esta ventana y elige ${config.anioProgramacionAnual} en «Año de vacaciones», arriba del calendario.`
                                     : ''}
