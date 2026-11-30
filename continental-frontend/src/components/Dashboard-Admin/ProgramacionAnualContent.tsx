@@ -3,6 +3,8 @@ import { Button } from "@/components/ui/button";
 import { Download, XCircle, CheckCircle2, AlertTriangle, Trash2 } from "lucide-react";
 import { EstadisticasBloques } from "./EstadisticasBloques";
 import { EstadisticasEmpleados } from "./EstadisticasEmpleados";
+import { AvancePorBloque } from "./AvancePorBloque";
+import { CruceSapPanel } from "./CruceSapPanel";
 import { BloquesReservacionService } from "@/services/bloquesReservacionService";
 import { AsignacionAutomaticaService } from "@/services/asignacionAutomaticaService";
 import { vacacionesService } from "@/services/vacacionesService";
@@ -555,6 +557,10 @@ export const ProgramacionAnualContent: React.FC<ProgramacionAnualContentProps> =
           </p>
         </div>
       </div>
+
+      {/* Avance por bloque y área, y cruce de la plantilla contra SAP (30-nov-2026) */}
+      <AvancePorBloque anio={anioVigente} />
+      <CruceSapPanel anio={anioVigente} />
 
       {/* Reporte no reservaron */}
       {estadisticasBloques?.estadisticasEmpleados?.empleadosConEstadoNoRespondio > 0 && (

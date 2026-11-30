@@ -3,6 +3,8 @@ import { BloquesReservacionService } from "@/services/bloquesReservacionService"
 import type { EstadisticasBloquesResponse } from "@/interfaces/Api.interface";
 import { EstadisticasBloques } from "./EstadisticasBloques";
 import { EstadisticasEmpleados } from "./EstadisticasEmpleados";
+import { AvancePorBloque } from "./AvancePorBloque";
+import { CruceSapPanel } from "./CruceSapPanel";
 
 /**
  * HU21: avance de la captura de un año (bloques y empleados).
@@ -18,6 +20,9 @@ import { EstadisticasEmpleados } from "./EstadisticasEmpleados";
 // generar bloques); si no, se queda mostrando los bloques que ya no existen.
 export const ResumenCapturaBloques = ({ anio, version = 0 }: { anio: number; version?: number }) => {
   const [datos, setDatos] = useState<EstadisticasBloquesResponse | null>(null);
+  // Sube al dar de baja o reactivar desde el cruce contra SAP: los totales y la
+  // gráfica por bloque dejan de contar a esos empleados.
+  const [cambios, setCambios] = useState(0);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -30,9 +35,9 @@ export const ResumenCapturaBloques = ({ anio, version = 0 }: { anio: number; ver
       .catch((e) => { if (!cancelado) setError(e instanceof Error ? e.message : "Error al cargar el avance"); })
       .finally(() => { if (!cancelado) setCargando(false); });
     return () => { cancelado = true; };
-  }, [anio, version]);
+  }, [anio, version, cambios]);
 
-  if (cargando) {
+  if (cargando && !datos) {
     return (
       <div className="bg-white border border-gray-200 rounded-lg p-6 text-center text-gray-600">
         Cargando avance de la captura {anio}...
@@ -102,6 +107,9 @@ export const ResumenCapturaBloques = ({ anio, version = 0 }: { anio: number; ver
           </p>
         </div>
       </div>
+
+      <AvancePorBloque anio={anio} version={version + cambios} />
+      <CruceSapPanel anio={anio} onCambio={() => setCambios((n) => n + 1)} />
     </div>
   );
 };

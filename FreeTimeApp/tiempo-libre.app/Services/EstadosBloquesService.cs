@@ -343,8 +343,10 @@ namespace tiempo_libre.Services
                 var anio = anioObjetivo ?? DateTime.Now.Year + 1;
 
                 // Construir query base con filtros
+                // Sin el personal dado de baja: no va a capturar y contarlo inflaba
+                // "Pendientes" y "No contestó" del avance.
                 var queryBloques = _context.BloquesReservacion
-                    .Include(b => b.AsignacionesBloque)
+                    .Include(b => b.AsignacionesBloque.Where(a => a.Empleado.Status == tiempo_libre.Models.Enums.UserStatus.Activo))
                     .Include(b => b.Grupo)
                     .Where(b => b.AnioGeneracion == anio);
 

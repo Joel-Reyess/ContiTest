@@ -1323,5 +1323,296 @@ namespace tiempo_libre.Services
                 return new ApiResponse<EmpleadosNoRespondioResponse>(false, null, $"Error inesperado: {ex.Message}");
             }
         }
+
+        /// <summary>
+        /// Avance de la captura por número de bloque y por área (30-nov-2026).
+        ///
+        /// Los bloques se numeran igual en todos los grupos, así que "el bloque 1"
+        /// de la planta son todos los bloques #1; los bloques cola van juntos al
+        /// final. Se cuenta por turno (asignación) sin los transferidos ni el
+        /// personal dado de baja:
+        ///   Capturó       → Reservado o Completado; o no capturó en ese turno pero
+        ///                   ya lo hizo después (en la cola): ya no falta.
+        ///   Pendiente     → su bloque no ha vencido (Asignado; o en la cola abierta).
+        ///   No respondió  → se le venció el bloque y sigue sin capturar.
+        ///   Saltado       → su jefe le saltó el turno y sigue sin capturar.
+        /// </summary>
+        public async Task<AvancePorBloqueResponse> ObtenerAvancePorBloqueAsync(int anio)
+        {
+            var ahora = DateTime.Now;   // misma hora local con la que se generan y vencen los bloques
+
+            var turnos = await _db.AsignacionesBloque
+                .Where(a => a.Bloque.AnioGeneracion == anio
+                            && a.Bloque.Estado != "Cancelado"
+                            && a.Estado != "Transferido"
+                            && a.Empleado.Status == tiempo_libre.Models.Enums.UserStatus.Activo)
+                .Select(a => new
+                {
+                    a.EmpleadoId,
+                    a.Estado,
+                    a.Bloque.NumeroBloque,
+                    a.Bloque.EsBloqueCola,
+                    a.Bloque.FechaHoraInicio,
+                    a.Bloque.FechaHoraFin,
+                    AreaId = a.Bloque.Grupo.AreaId,
+                    NombreArea = a.Bloque.Grupo.Area.NombreGeneral,
+                    NombreGrupo = a.Bloque.Grupo.Rol,
+                    a.Empleado.Nomina,
+                    a.Empleado.FullName
+                })
+                .ToListAsync();
+
+            // Quien ya capturó en cualquiera de sus turnos del año ya no falta,
+            // aunque en el bloque original haya quedado como "no respondió".
+            var yaCapturaron = turnos
+                .Where(t => t.Estado == "Reservado" || t.Estado == "Completado")
+                .Select(t => t.EmpleadoId)
+                .ToHashSet();
+
+            string Clasificar(string estado, bool esCola, DateTime fin, int empleadoId)
+            {
+                if (estado == "Reservado" || estado == "Completado") return "Capturó";
+                if (yaCapturaron.Contains(empleadoId)) return "Capturó";
+                if (estado == "Saltado") return "Saltado";
+                // En el bloque cola todos entran como NoRespondio: mientras la cola
+                // siga abierta están pendientes, no vencidos.
+                if (estado == "NoRespondio") return esCola && ahora <= fin ? "Pendiente" : "No respondió";
+                return "Pendiente";
+            }
+
+            static decimal Porcentaje(int parte, int total) =>
+                total > 0 ? Math.Round(parte * 100m / total, 1) : 0m;
+
+            var response = new AvancePorBloqueResponse { Anio = anio, FechaConsulta = ahora };
+
+            var porBloque = turnos
+                .Select(t => new { Turno = t, Situacion = Clasificar(t.Estado, t.EsBloqueCola, t.FechaHoraFin, t.EmpleadoId) })
+                .GroupBy(x => x.Turno.EsBloqueCola ? (int?)null : x.Turno.NumeroBloque)
+                .OrderBy(g => g.Key == null ? int.MaxValue : g.Key.Value);
+
+            foreach (var g in porBloque)
+            {
+                var inicio = g.Min(x => x.Turno.FechaHoraInicio);
+                var fin = g.Max(x => x.Turno.FechaHoraFin);
+                var bloque = new AvanceBloqueDto
+                {
+                    Clave = g.Key?.ToString() ?? "cola",
+                    NumeroBloque = g.Key,
+                    EsCola = g.Key == null,
+                    FechaInicio = inicio,
+                    FechaFin = fin,
+                    Situacion = ahora < inicio ? "Por iniciar" : ahora > fin ? "Terminado" : "En curso",
+                    Total = g.Count(),
+                    Capturaron = g.Count(x => x.Situacion == "Capturó"),
+                    Pendientes = g.Count(x => x.Situacion == "Pendiente"),
+                    NoRespondieron = g.Count(x => x.Situacion == "No respondió"),
+                    Saltados = g.Count(x => x.Situacion == "Saltado")
+                };
+                bloque.PorcentajeCapturado = Porcentaje(bloque.Capturaron, bloque.Total);
+
+                foreach (var a in g.GroupBy(x => new { x.Turno.AreaId, x.Turno.NombreArea })
+                                   .OrderBy(a => a.Key.NombreArea).ThenBy(a => a.Key.AreaId))
+                {
+                    var area = new AvanceAreaDto
+                    {
+                        AreaId = a.Key.AreaId,
+                        NombreArea = (a.Key.NombreArea ?? "").Trim(),
+                        Total = a.Count(),
+                        Capturaron = a.Count(x => x.Situacion == "Capturó"),
+                        Pendientes = a.Count(x => x.Situacion == "Pendiente"),
+                        NoRespondieron = a.Count(x => x.Situacion == "No respondió"),
+                        Saltados = a.Count(x => x.Situacion == "Saltado"),
+                        Faltantes = a.Where(x => x.Situacion != "Capturó")
+                            .OrderBy(x => x.Turno.NombreGrupo).ThenBy(x => x.Turno.FullName)
+                            .Select(x => new AvanceFaltanteDto
+                            {
+                                Nomina = x.Turno.Nomina?.ToString() ?? "",
+                                NombreCompleto = x.Turno.FullName,
+                                NombreGrupo = x.Turno.NombreGrupo ?? "",
+                                Situacion = x.Situacion
+                            }).ToList()
+                    };
+                    area.PorcentajeCapturado = Porcentaje(area.Capturaron, area.Total);
+                    bloque.Areas.Add(area);
+                }
+
+                response.Bloques.Add(bloque);
+            }
+
+            return response;
+        }
+
+        /// <summary>
+        /// Cruce de la plantilla de la app contra el archivo de roles de SAP
+        /// (30-nov-2026). La sincronización NO da de baja a nadie (el borrado
+        /// automático está apagado), así que quien sale de SAP sigue activo en
+        /// la app, conserva su turno, aparece como "no contestó" y pasa a la
+        /// cola. Aquí se listan para que el Super Usuario los dé de baja.
+        /// </summary>
+        public async Task<CruceSapResponse> ObtenerCruceSapAsync(int anio)
+        {
+            var rolId = (int)tiempo_libre.Models.RolEnum.Empleado_Sindicalizado;
+            var nominasSap = (await _db.RolesEmpleadosSAP.Select(r => r.Nomina).Distinct().ToListAsync()).ToHashSet();
+
+            var sindicalizados = await _db.Users
+                .Where(u => u.Roles.Any(r => r.Id == rolId) && u.Nomina != null)
+                .Select(u => new { u.Id, u.Nomina, u.FullName, u.Status, u.GrupoId, u.AreaId })
+                .ToListAsync();
+
+            var activos = sindicalizados.Where(u => u.Status == tiempo_libre.Models.Enums.UserStatus.Activo).ToList();
+            var fuera = activos.Where(u => !nominasSap.Contains(u.Nomina!.Value)).ToList();
+            var desactivados = sindicalizados.Where(u => u.Status != tiempo_libre.Models.Enums.UserStatus.Activo).ToList();
+
+            var response = new CruceSapResponse
+            {
+                Anio = anio,
+                FechaConsulta = DateTime.Now,
+                NominasEnSap = nominasSap.Count,
+                ActivosEnApp = activos.Count
+            };
+            (response.SapConfiable, response.Aviso) = EvaluarArchivoDeRoles(nominasSap.Count, activos.Count, fuera.Count);
+
+            var ids = fuera.Select(u => u.Id).Concat(desactivados.Select(u => u.Id)).ToList();
+            if (ids.Count == 0) return response;
+
+            var grupos = await _db.Grupos.Select(g => new { g.GrupoId, g.Rol, g.AreaId }).ToDictionaryAsync(g => g.GrupoId);
+            var areas = await _db.Areas.Select(a => new { a.AreaId, a.NombreGeneral }).ToDictionaryAsync(a => a.AreaId, a => a.NombreGeneral);
+
+            // Turno vigente del año: la asignación más reciente que no esté transferida.
+            var turnos = (await _db.AsignacionesBloque
+                    .Where(a => ids.Contains(a.EmpleadoId)
+                                && a.Bloque.AnioGeneracion == anio
+                                && a.Bloque.Estado != "Cancelado"
+                                && a.Estado != "Transferido")
+                    .Select(a => new { a.Id, a.EmpleadoId, a.Estado, a.Bloque.NumeroBloque, a.Bloque.EsBloqueCola })
+                    .ToListAsync())
+                .GroupBy(a => a.EmpleadoId)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(a => a.Id).First());
+
+            var inicio = new DateOnly(anio, 1, 1);
+            var fin = new DateOnly(anio, 12, 31);
+            var dias = (await _db.VacacionesProgramadas
+                    .Where(v => ids.Contains(v.EmpleadoId) && v.EstadoVacacion == "Activa"
+                                && v.FechaVacacion >= inicio && v.FechaVacacion <= fin)
+                    .Select(v => new { v.EmpleadoId, v.TipoVacacion })
+                    .ToListAsync())
+                .GroupBy(v => v.EmpleadoId)
+                .ToDictionary(g => g.Key, g => (
+                    Capturados: g.Count(v => v.TipoVacacion == "Anual"),
+                    Empresa: g.Count(v => v.TipoVacacion == "Automatica" || v.TipoVacacion == "AsignadaAutomaticamente")));
+
+            EmpleadoCruceSapDto Armar(int id, int? nomina, string nombre, int? grupoId, int? areaId)
+            {
+                var grupo = grupoId.HasValue && grupos.TryGetValue(grupoId.Value, out var g) ? g : null;
+                var areaDelEmpleado = grupo?.AreaId ?? areaId;
+                turnos.TryGetValue(id, out var turno);
+                dias.TryGetValue(id, out var d);
+                return new EmpleadoCruceSapDto
+                {
+                    EmpleadoId = id,
+                    Nomina = nomina?.ToString() ?? "",
+                    NombreCompleto = nombre,
+                    NombreGrupo = grupo?.Rol ?? "",
+                    NombreArea = areaDelEmpleado.HasValue && areas.TryGetValue(areaDelEmpleado.Value, out var na) ? (na ?? "").Trim() : "",
+                    EnSap = nomina.HasValue && nominasSap.Contains(nomina.Value),
+                    NumeroBloque = turno?.NumeroBloque,
+                    EsBloqueCola = turno?.EsBloqueCola ?? false,
+                    EstadoTurno = turno?.Estado,
+                    DiasCapturados = d.Capturados,
+                    DiasEmpresa = d.Empresa
+                };
+            }
+
+            response.ActivosFueraDeSap = fuera
+                .Select(u => Armar(u.Id, u.Nomina, u.FullName, u.GrupoId, u.AreaId))
+                .OrderBy(e => e.NombreArea).ThenBy(e => e.NombreGrupo).ThenBy(e => e.NombreCompleto).ToList();
+            response.DesactivadosEnApp = desactivados
+                .Select(u => Armar(u.Id, u.Nomina, u.FullName, u.GrupoId, u.AreaId))
+                .OrderBy(e => e.NombreArea).ThenBy(e => e.NombreGrupo).ThenBy(e => e.NombreCompleto).ToList();
+
+            return response;
+        }
+
+        /// <summary>
+        /// El cruce solo vale si el archivo de roles está completo. Vacío (SAP lo
+        /// está recargando) o con demasiados "faltantes" (carga a medias) no se
+        /// permite dar de baja a nadie desde aquí.
+        /// </summary>
+        private static (bool Confiable, string? Aviso) EvaluarArchivoDeRoles(int nominasSap, int activos, int fuera)
+        {
+            if (nominasSap == 0)
+                return (false, "El archivo de roles de SAP está vacío en este momento (puede estar recargándose). No se puede dar de baja con este cruce; vuelve a intentar más tarde.");
+            if (activos > 0 && fuera > activos * 0.20m)
+                return (false, $"{fuera} de {activos} empleados activos no vienen en el archivo de roles de SAP: es demasiado para ser bajas, parece una carga incompleta. No se puede dar de baja con este cruce hasta que el archivo esté completo.");
+            return (true, null);
+        }
+
+        /// <summary>
+        /// Da de baja (desactiva) o reactiva sindicalizados desde el cruce contra
+        /// SAP. La baja NO borra nada (días, historial y turno se conservan) y se
+        /// puede deshacer; solo aplica a quien de verdad ya no viene en el archivo
+        /// de roles, y se vuelve a verificar aquí, no se confía en la pantalla.
+        /// </summary>
+        public async Task<ApiResponse<CambiarEstatusCruceSapResponse>> CambiarEstatusPorCruceSapAsync(
+            List<int> empleadoIds, bool activar, int usuarioId)
+        {
+            var resultado = new CambiarEstatusCruceSapResponse();
+            var ids = (empleadoIds ?? new List<int>()).Distinct().ToList();
+            if (ids.Count == 0)
+                return new ApiResponse<CambiarEstatusCruceSapResponse>(false, null, "No se seleccionó a ningún empleado.");
+
+            var rolId = (int)tiempo_libre.Models.RolEnum.Empleado_Sindicalizado;
+            var usuarios = await _db.Users
+                .Include(u => u.Roles)
+                .Where(u => ids.Contains(u.Id))
+                .ToListAsync();
+
+            HashSet<int> nominasSap = new();
+            if (!activar)
+            {
+                nominasSap = (await _db.RolesEmpleadosSAP.Select(r => r.Nomina).Distinct().ToListAsync()).ToHashSet();
+                var activos = await _db.Users
+                    .Where(u => u.Roles.Any(r => r.Id == rolId) && u.Nomina != null
+                                && u.Status == tiempo_libre.Models.Enums.UserStatus.Activo)
+                    .Select(u => u.Nomina!.Value)
+                    .ToListAsync();
+                var (confiable, aviso) = EvaluarArchivoDeRoles(nominasSap.Count, activos.Count, activos.Count(n => !nominasSap.Contains(n)));
+                if (!confiable)
+                    return new ApiResponse<CambiarEstatusCruceSapResponse>(false, null, aviso);
+            }
+
+            foreach (var id in ids)
+            {
+                var u = usuarios.FirstOrDefault(x => x.Id == id);
+                if (u == null) { resultado.Omitidos.Add($"Id {id}: ya no existe"); continue; }
+                var etiqueta = $"{u.Nomina} {u.FullName}";
+                if (!u.Roles.Any(r => r.Id == rolId)) { resultado.Omitidos.Add($"{etiqueta}: no es sindicalizado"); continue; }
+
+                if (activar)
+                {
+                    if (u.Status == tiempo_libre.Models.Enums.UserStatus.Activo) { resultado.Omitidos.Add($"{etiqueta}: ya estaba activo"); continue; }
+                    u.Status = tiempo_libre.Models.Enums.UserStatus.Activo;
+                }
+                else
+                {
+                    if (u.Status != tiempo_libre.Models.Enums.UserStatus.Activo) { resultado.Omitidos.Add($"{etiqueta}: ya estaba dado de baja"); continue; }
+                    if (u.Nomina.HasValue && nominasSap.Contains(u.Nomina.Value))
+                    {
+                        resultado.Omitidos.Add($"{etiqueta}: sí viene en el archivo de roles de SAP, no se da de baja desde aquí");
+                        continue;
+                    }
+                    u.Status = tiempo_libre.Models.Enums.UserStatus.Desactivado;
+                }
+                u.UpdatedAt = DateTime.UtcNow;
+                resultado.Cambiados++;
+                _logger.LogWarning("Cruce SAP: empleado {Nomina} (id {Id}) {Accion} por el usuario {UsuarioId}",
+                    u.Nomina, u.Id, activar ? "REACTIVADO" : "DADO DE BAJA", usuarioId);
+            }
+
+            if (resultado.Cambiados > 0) await _db.SaveChangesAsync();
+
+            return new ApiResponse<CambiarEstatusCruceSapResponse>(true, resultado,
+                activar ? $"{resultado.Cambiados} empleado(s) reactivado(s)." : $"{resultado.Cambiados} empleado(s) dado(s) de baja.");
+        }
     }
 }

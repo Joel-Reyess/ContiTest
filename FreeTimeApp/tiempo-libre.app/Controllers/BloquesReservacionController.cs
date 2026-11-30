@@ -465,5 +465,70 @@ namespace tiempo_libre.Controllers
                 return StatusCode(500, new ApiResponse<object>(false, null, $"Error inesperado: {ex.Message}"));
             }
         }
+
+        /// <summary>
+        /// Avance de la captura por número de bloque y por área: cuántos capturaron,
+        /// cuántos faltan y quiénes, para la gráfica y el Excel de avance.
+        /// </summary>
+        [HttpGet("avance-por-bloque")]
+        [Authorize(Roles = "SuperUsuario,Administrador")]
+        public async Task<IActionResult> ObtenerAvancePorBloque([FromQuery] int? anioObjetivo = null)
+        {
+            try
+            {
+                var anio = anioObjetivo ?? DateTime.Now.Year + 1;
+                var avance = await _bloquesService.ObtenerAvancePorBloqueAsync(anio);
+                return Ok(new ApiResponse<AvancePorBloqueResponse>(true, avance, null));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error al obtener el avance por bloque");
+                return StatusCode(500, new ApiResponse<object>(false, null, $"Error inesperado: {ex.Message}"));
+            }
+        }
+
+        /// <summary>
+        /// Sindicalizados activos en la app que ya no vienen en el archivo de roles
+        /// de SAP (con su turno y sus días), y los que ya están dados de baja.
+        /// </summary>
+        [HttpGet("cruce-sap")]
+        [Authorize(Roles = "SuperUsuario,Administrador")]
+        public async Task<IActionResult> ObtenerCruceSap([FromQuery] int? anioObjetivo = null)
+        {
+            try
+            {
+                var anio = anioObjetivo ?? DateTime.Now.Year + 1;
+                var cruce = await _bloquesService.ObtenerCruceSapAsync(anio);
+                return Ok(new ApiResponse<CruceSapResponse>(true, cruce, null));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error al obtener el cruce contra SAP");
+                return StatusCode(500, new ApiResponse<object>(false, null, $"Error inesperado: {ex.Message}"));
+            }
+        }
+
+        /// <summary>
+        /// Da de baja (desactiva, sin borrar nada) a quienes ya no vienen en SAP,
+        /// o reactiva a quien se dio de baja por error.
+        /// </summary>
+        [HttpPost("cruce-sap/estatus")]
+        [Authorize(Roles = "SuperUsuario")]
+        public async Task<IActionResult> CambiarEstatusCruceSap([FromBody] CambiarEstatusCruceSapRequest request)
+        {
+            try
+            {
+                int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var usuarioId);
+                var response = await _bloquesService.CambiarEstatusPorCruceSapAsync(request.EmpleadoIds, request.Activar, usuarioId);
+                if (!response.Success)
+                    return BadRequest(response);
+                return Ok(response);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error al cambiar el estatus desde el cruce contra SAP");
+                return StatusCode(500, new ApiResponse<object>(false, null, $"Error inesperado: {ex.Message}"));
+            }
+        }
     }
 }

@@ -266,4 +266,100 @@ namespace tiempo_libre.DTOs
         public string? Observaciones { get; set; }
         public bool RequiereAccionUrgente { get; set; }
     }
+
+    // ===== Avance de la captura por número de bloque y por área (30-nov-2026) =====
+    public class AvancePorBloqueResponse
+    {
+        public int Anio { get; set; }
+        public DateTime FechaConsulta { get; set; }
+        public List<AvanceBloqueDto> Bloques { get; set; } = new();
+    }
+
+    public class AvanceBloqueDto
+    {
+        /// <summary>"1", "2"... o "cola" (todos los bloques cola juntos).</summary>
+        public string Clave { get; set; } = string.Empty;
+        public int? NumeroBloque { get; set; }
+        public bool EsCola { get; set; }
+        public DateTime FechaInicio { get; set; }
+        public DateTime FechaFin { get; set; }
+        /// <summary>"Por iniciar", "En curso" o "Terminado".</summary>
+        public string Situacion { get; set; } = string.Empty;
+        public int Total { get; set; }
+        public int Capturaron { get; set; }
+        public int Pendientes { get; set; }
+        public int NoRespondieron { get; set; }
+        public int Saltados { get; set; }
+        public decimal PorcentajeCapturado { get; set; }
+        public List<AvanceAreaDto> Areas { get; set; } = new();
+    }
+
+    public class AvanceAreaDto
+    {
+        public int AreaId { get; set; }
+        public string NombreArea { get; set; } = string.Empty;
+        public int Total { get; set; }
+        public int Capturaron { get; set; }
+        public int Pendientes { get; set; }
+        public int NoRespondieron { get; set; }
+        public int Saltados { get; set; }
+        public decimal PorcentajeCapturado { get; set; }
+        /// <summary>Quiénes faltan (pendientes, no respondieron y saltados).</summary>
+        public List<AvanceFaltanteDto> Faltantes { get; set; } = new();
+    }
+
+    public class AvanceFaltanteDto
+    {
+        public string Nomina { get; set; } = string.Empty;
+        public string NombreCompleto { get; set; } = string.Empty;
+        public string NombreGrupo { get; set; } = string.Empty;
+        /// <summary>"Pendiente", "No respondió" o "Saltado".</summary>
+        public string Situacion { get; set; } = string.Empty;
+    }
+
+    // ===== Cruce de la plantilla de la app contra el archivo de roles de SAP =====
+    public class CruceSapResponse
+    {
+        public int Anio { get; set; }
+        public DateTime FechaConsulta { get; set; }
+        public int NominasEnSap { get; set; }
+        public int ActivosEnApp { get; set; }
+        /// <summary>false si el archivo de roles está vacío o a medias: no se permite dar de baja.</summary>
+        public bool SapConfiable { get; set; }
+        public string? Aviso { get; set; }
+        /// <summary>Sindicalizados activos en la app cuya nómina ya no viene en el archivo de roles.</summary>
+        public List<EmpleadoCruceSapDto> ActivosFueraDeSap { get; set; } = new();
+        /// <summary>Sindicalizados que ya están desactivados en la app (se pueden reactivar).</summary>
+        public List<EmpleadoCruceSapDto> DesactivadosEnApp { get; set; } = new();
+    }
+
+    public class EmpleadoCruceSapDto
+    {
+        public int EmpleadoId { get; set; }
+        public string Nomina { get; set; } = string.Empty;
+        public string NombreCompleto { get; set; } = string.Empty;
+        public string NombreArea { get; set; } = string.Empty;
+        public string NombreGrupo { get; set; } = string.Empty;
+        public bool EnSap { get; set; }
+        /// <summary>Su turno vigente del año: número de bloque, o null si no tiene.</summary>
+        public int? NumeroBloque { get; set; }
+        public bool EsBloqueCola { get; set; }
+        public string? EstadoTurno { get; set; }
+        public int DiasCapturados { get; set; }
+        public int DiasEmpresa { get; set; }
+    }
+
+    public class CambiarEstatusCruceSapRequest
+    {
+        [Required]
+        public List<int> EmpleadoIds { get; set; } = new();
+        /// <summary>false = dar de baja (desactivar); true = reactivar.</summary>
+        public bool Activar { get; set; }
+    }
+
+    public class CambiarEstatusCruceSapResponse
+    {
+        public int Cambiados { get; set; }
+        public List<string> Omitidos { get; set; } = new();
+    }
 }

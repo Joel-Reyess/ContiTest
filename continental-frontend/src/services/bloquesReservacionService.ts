@@ -14,7 +14,10 @@ import type {
   BloquesPorFechaResponse,
   CambiarEmpleadoRequest,
   CambiarEmpleadoResponse,
-  EmpleadosNoRespondieronResponse
+  EmpleadosNoRespondieronResponse,
+  AvancePorBloqueResponse,
+  CruceSapResponse,
+  CambiarEstatusCruceSapResponse
 } from '@/interfaces/Api.interface';
 
 /**
@@ -410,6 +413,66 @@ export class BloquesReservacionService {
       console.error('Error en obtenerEmpleadosNoRespondieron:', error);
 
       throw new Error(mensajeDeError(error, 'Error al obtener empleados que no respondieron. Por favor intente nuevamente.'));
+    }
+  }
+
+  /**
+   * Avance de la captura por número de bloque y por área (cuántos capturaron,
+   * cuántos faltan y quiénes).
+   */
+  static async obtenerAvancePorBloque(anioObjetivo: number): Promise<AvancePorBloqueResponse> {
+    try {
+      const response = await httpClient.get<ApiResponse<AvancePorBloqueResponse>>(
+        `/api/bloques-reservacion/avance-por-bloque?anioObjetivo=${anioObjetivo}`,
+        undefined,
+        { timeout: 60000 }
+      );
+      if (!response.success || !response.data) {
+        throw new Error(response.errorMsg || 'Error al obtener el avance por bloque');
+      }
+      return response.data as unknown as AvancePorBloqueResponse;
+    } catch (error) {
+      console.error('Error en obtenerAvancePorBloque:', error);
+      throw new Error(mensajeDeError(error, 'No se pudo obtener el avance por bloque.'));
+    }
+  }
+
+  /**
+   * Sindicalizados activos en la app que ya no vienen en el archivo de roles de
+   * SAP, y los que ya están dados de baja en la app.
+   */
+  static async obtenerCruceSap(anioObjetivo: number): Promise<CruceSapResponse> {
+    try {
+      const response = await httpClient.get<ApiResponse<CruceSapResponse>>(
+        `/api/bloques-reservacion/cruce-sap?anioObjetivo=${anioObjetivo}`,
+        undefined,
+        { timeout: 60000 }
+      );
+      if (!response.success || !response.data) {
+        throw new Error(response.errorMsg || 'Error al obtener el cruce contra SAP');
+      }
+      return response.data as unknown as CruceSapResponse;
+    } catch (error) {
+      console.error('Error en obtenerCruceSap:', error);
+      throw new Error(mensajeDeError(error, 'No se pudo obtener el cruce contra SAP.'));
+    }
+  }
+
+  /** Da de baja (activar = false) o reactiva (activar = true) desde el cruce contra SAP. */
+  static async cambiarEstatusCruceSap(empleadoIds: number[], activar: boolean): Promise<CambiarEstatusCruceSapResponse> {
+    try {
+      const response = await httpClient.post<ApiResponse<CambiarEstatusCruceSapResponse>>(
+        '/api/bloques-reservacion/cruce-sap/estatus',
+        { empleadoIds, activar },
+        { timeout: 60000 }
+      );
+      if (!response.success || !response.data) {
+        throw new Error(response.errorMsg || 'No se pudo cambiar el estatus');
+      }
+      return response.data as unknown as CambiarEstatusCruceSapResponse;
+    } catch (error) {
+      console.error('Error en cambiarEstatusCruceSap:', error);
+      throw new Error(mensajeDeError(error, 'No se pudo cambiar el estatus de los empleados.'));
     }
   }
 }
