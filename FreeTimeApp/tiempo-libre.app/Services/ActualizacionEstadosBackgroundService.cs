@@ -9,8 +9,11 @@ namespace tiempo_libre.Services
         private readonly IServiceScopeFactory _serviceScopeFactory;
         private readonly ILogger<ActualizacionEstadosBackgroundService> _logger;
 
-        // Ejecutar cada 6 horas
-        private readonly TimeSpan _periodo = TimeSpan.FromHours(6);
+        // Cada 15 minutos (antes cada 6 horas). Con bloques de 24 horas, quien no
+        // respondió se quedaba hasta 6 horas sin pasar a la cola: no podía
+        // capturar ("tu turno terminó") y seguía saliendo como pendiente
+        // (1-dic-2026). El proceso es el mismo y no repite nada ya hecho.
+        private readonly TimeSpan _periodo = TimeSpan.FromMinutes(15);
 
         public ActualizacionEstadosBackgroundService(
             IServiceScopeFactory serviceScopeFactory,
@@ -22,8 +25,8 @@ namespace tiempo_libre.Services
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
-            _logger.LogInformation("Servicio de actualización de estados de bloques iniciado. Ejecutará cada {Periodo} horas",
-                _periodo.TotalHours);
+            _logger.LogInformation("Servicio de actualización de estados de bloques iniciado. Ejecutará cada {Periodo} minutos",
+                _periodo.TotalMinutes);
 
             // Ejecutar inmediatamente al inicio
             await EjecutarActualizacionAsync();
