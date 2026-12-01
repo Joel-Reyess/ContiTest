@@ -1384,7 +1384,7 @@ export interface AvanceFaltante {
     nomina: string;
     nombreCompleto: string;
     nombreGrupo: string;
-    /** "Pendiente", "No respondió" o "Saltado" */
+    /** "Pendiente", "No respondió" o "Saltado"; con "(ya capturó después)" si aplica */
     situacion: string;
 }
 
@@ -1396,6 +1396,8 @@ export interface AvanceArea {
     pendientes: number;
     noRespondieron: number;
     saltados: number;
+    /** De los que no capturaron en este bloque, cuántos ya capturaron después (en la cola) */
+    capturaronDespues: number;
     porcentajeCapturado: number;
     faltantes: AvanceFaltante[];
 }
@@ -1414,6 +1416,7 @@ export interface AvanceBloque {
     pendientes: number;
     noRespondieron: number;
     saltados: number;
+    capturaronDespues: number;
     porcentajeCapturado: number;
     areas: AvanceArea[];
 }

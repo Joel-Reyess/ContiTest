@@ -11,15 +11,16 @@ import { generarExcelAvancePorBloque } from "@/utils/avancePorBloqueExcel";
  * Avance de la captura por número de bloque y por área (30-nov-2026).
  *
  * Responde "¿cómo va / cómo cerró el bloque 1?": cuántos capturaron, cuántos
- * faltan, el porcentaje y de qué áreas son. Los bloques se numeran igual en
- * todos los grupos, así que el bloque 1 de la planta son todos los bloques #1.
- * No cuenta al personal dado de baja ni los turnos transferidos.
+ * no respondieron, el porcentaje y de qué áreas son. Los bloques se numeran
+ * igual en todos los grupos, así que el bloque 1 de la planta son todos los
+ * bloques #1. Cada bloque se cuenta como cerró ese bloque: quien no respondió
+ * sigue contando ahí aunque ya esté en la cola. Sin personal dado de baja.
  */
 
 // Colores de estado (siempre con su etiqueta y con la tabla de números al lado).
 const SERIES = [
   { clave: "capturaron", etiqueta: "Capturaron", color: "#0aac23" },
-  { clave: "pendientes", etiqueta: "Pendientes (bloque abierto)", color: "#8b95a3" },
+  { clave: "pendientes", etiqueta: "Pendientes (su bloque sigue abierto)", color: "#8b95a3" },
   { clave: "noRespondieron", etiqueta: "No respondieron", color: "#dc3c3d" },
   { clave: "saltados", etiqueta: "Saltados", color: "#fbb315" },
 ] as const;
@@ -173,19 +174,22 @@ export const AvancePorBloque = ({ anio, version = 0 }: { anio: number; version?:
           <p className="text-xs text-gray-500">{bloque.capturaron} de {bloque.total}</p>
         </div>
         <div className="p-3 rounded-lg border border-gray-200">
-          <p className="text-xs text-gray-500">Faltan</p>
+          <p className="text-xs text-gray-500">No capturaron en este bloque</p>
           <p className="text-2xl font-bold text-gray-900">{faltanBloque}</p>
           <p className="text-xs text-gray-500">de {bloque.total} empleados</p>
         </div>
         <div className="p-3 rounded-lg border border-gray-200">
           <p className="text-xs text-gray-500">No respondieron</p>
           <p className="text-2xl font-bold text-gray-900">{bloque.noRespondieron}</p>
-          <p className="text-xs text-gray-500">{bloque.esCola ? "se les venció la cola" : "se les venció el bloque"}</p>
+          <p className="text-xs text-gray-500">
+            {bloque.esCola ? "se les venció la cola" : "se les venció el bloque"}
+            {bloque.capturaronDespues > 0 ? ` · ${bloque.capturaronDespues} ya capturaron después` : ""}
+          </p>
         </div>
         <div className="p-3 rounded-lg border border-gray-200">
           <p className="text-xs text-gray-500">Pendientes / Saltados</p>
           <p className="text-2xl font-bold text-gray-900">{bloque.pendientes} / {bloque.saltados}</p>
-          <p className="text-xs text-gray-500">todavía pueden capturar</p>
+          <p className="text-xs text-gray-500">su bloque sigue abierto</p>
         </div>
       </div>
 
@@ -202,22 +206,22 @@ export const AvancePorBloque = ({ anio, version = 0 }: { anio: number; version?:
 
       {/* Una barra por área, con sus números al lado */}
       <div className="divide-y divide-gray-100">
-        <div className="grid grid-cols-[minmax(9rem,14rem)_1fr_12rem] gap-3 pb-1 text-xs text-gray-500">
+        <div className="grid grid-cols-[minmax(9rem,14rem)_1fr_15rem] gap-3 pb-1 text-xs text-gray-500">
           <span>Área</span>
           <span>Empleados</span>
-          <span className="text-right">Capturaron · Faltan</span>
+          <span className="text-right">Capturaron · No capturaron</span>
         </div>
         {areas.map((a) => {
           const abierta = abiertas.has(a.areaId);
           const hayFaltantes = a.faltantes.length > 0;
           return (
             <div key={a.areaId} className="py-1.5">
-              <div className="grid grid-cols-[minmax(9rem,14rem)_1fr_12rem] gap-3 items-center">
+              <div className="grid grid-cols-[minmax(9rem,14rem)_1fr_15rem] gap-3 items-center">
                 <button
                   type="button"
                   className={`flex items-center gap-1 text-left text-sm ${hayFaltantes ? "text-continental-black hover:underline" : "text-gray-700 cursor-default"}`}
                   onClick={() => hayFaltantes && alternar(a.areaId)}
-                  title={hayFaltantes ? "Ver quiénes faltan" : "Nadie falta en esta área"}
+                  title={hayFaltantes ? "Ver quiénes no capturaron" : "Todos capturaron en esta área"}
                 >
                   {hayFaltantes ? (abierta ? <ChevronDown size={14} /> : <ChevronRight size={14} />) : <span className="inline-block w-[14px]" />}
                   <span className="truncate">{nombreArea(a)}</span>
@@ -244,7 +248,7 @@ export const AvancePorBloque = ({ anio, version = 0 }: { anio: number; version?:
                 <div className="text-right text-sm text-gray-900 tabular-nums">
                   <span className="font-medium">{a.capturaron}/{a.total}</span>
                   <span className="text-gray-500"> ({a.porcentajeCapturado}%)</span>
-                  <span className="text-gray-500"> · faltan {faltan(a)}</span>
+                  <span className="text-gray-500"> · no capturaron {faltan(a)}</span>
                 </div>
               </div>
 
@@ -278,7 +282,8 @@ export const AvancePorBloque = ({ anio, version = 0 }: { anio: number; version?:
       </div>
 
       <p className="text-xs text-gray-500">
-        Quien no capturó en su bloque pero ya capturó después (en la cola) cuenta como capturó. Consultado el{" "}
+        Cada bloque se cuenta como cerró: quien no capturó en su bloque sale en rojo ahí aunque ya esté en la cola
+        (al desplegar el área se ve quién ya capturó después). Consultado el{" "}
         {datos ? format(new Date(datos.fechaConsulta), "d-MMM-yyyy HH:mm", { locale: es }) : ""}.
       </p>
     </div>

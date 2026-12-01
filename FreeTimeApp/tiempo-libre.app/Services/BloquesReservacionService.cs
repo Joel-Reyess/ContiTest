@@ -1329,14 +1329,23 @@ namespace tiempo_libre.Services
         ///
         /// Los bloques se numeran igual en todos los grupos, así que "el bloque 1"
         /// de la planta son todos los bloques #1; los bloques cola van juntos al
-        /// final. Se cuenta por turno (asignación) sin los transferidos ni el
-        /// personal dado de baja:
-        ///   Capturó       → Reservado o Completado; o no capturó en ese turno pero
-        ///                   ya lo hizo después (en la cola): ya no falta.
-        ///   Pendiente     → su bloque no ha vencido (Asignado; o en la cola abierta).
-        ///   No respondió  → se le venció el bloque y sigue sin capturar.
-        ///   Saltado       → su jefe le saltó el turno y sigue sin capturar.
+        /// final. Cada bloque se cuenta como cerró ESE bloque, sin el personal dado
+        /// de baja ni los turnos que un jefe movió a mano a otro bloque:
+        ///   Capturó       → Reservado o Completado en ese bloque.
+        ///   No respondió  → se le venció el bloque sin capturar. Al vencer, la app
+        ///                   marca ese turno "Transferido" (con la nota de la cola)
+        ///                   y le crea otro en el bloque cola; aquí sigue contando
+        ///                   en su bloque original, que es donde no respondió. Si
+        ///                   después capturó (en la cola) se indica aparte.
+        ///   Pendiente     → su bloque todavía no vence.
+        ///   Saltado       → su jefe le saltó el turno y el bloque todavía no vence.
+        /// Se decide por la hora de fin del bloque, no por el proceso que mueve a
+        /// la cola (corre cada 6 horas): recién vencido el bloque ya salen en rojo.
         /// </summary>
+        // Nota que deja EstadosBloquesService en el turno original al pasarlo a la
+        // cola por no responder. Un turno movido a mano por el jefe no la lleva.
+        private const string NotaTransferidoACola = "Transferido automáticamente al bloque cola";
+
         public async Task<AvancePorBloqueResponse> ObtenerAvancePorBloqueAsync(int anio)
         {
             var ahora = DateTime.Now;   // misma hora local con la que se generan y vencen los bloques
@@ -1344,7 +1353,8 @@ namespace tiempo_libre.Services
             var turnos = await _db.AsignacionesBloque
                 .Where(a => a.Bloque.AnioGeneracion == anio
                             && a.Bloque.Estado != "Cancelado"
-                            && a.Estado != "Transferido"
+                            && (a.Estado != "Transferido"
+                                || (a.Observaciones != null && a.Observaciones.StartsWith(NotaTransferidoACola)))
                             && a.Empleado.Status == tiempo_libre.Models.Enums.UserStatus.Activo)
                 .Select(a => new
                 {
@@ -1362,21 +1372,23 @@ namespace tiempo_libre.Services
                 })
                 .ToListAsync();
 
-            // Quien ya capturó en cualquiera de sus turnos del año ya no falta,
-            // aunque en el bloque original haya quedado como "no respondió".
+            // Quien no respondió en su bloque pero ya capturó en otro turno del año
+            // (la cola): sigue contando como "no respondió" en su bloque, con la nota.
             var yaCapturaron = turnos
                 .Where(t => t.Estado == "Reservado" || t.Estado == "Completado")
                 .Select(t => t.EmpleadoId)
                 .ToHashSet();
 
-            string Clasificar(string estado, bool esCola, DateTime fin, int empleadoId)
+            string Clasificar(string estado, DateTime fin)
             {
                 if (estado == "Reservado" || estado == "Completado") return "Capturó";
-                if (yaCapturaron.Contains(empleadoId)) return "Capturó";
+                // Vencido el bloque, quien no capturó no respondió: da igual si el
+                // proceso ya lo pasó a la cola (Transferido), si quedó NoRespondio o
+                // si todavía dice Asignado/Saltado porque el proceso no ha corrido.
+                if (estado == "Transferido" || ahora > fin) return "No respondió";
                 if (estado == "Saltado") return "Saltado";
-                // En el bloque cola todos entran como NoRespondio: mientras la cola
-                // siga abierta están pendientes, no vencidos.
-                if (estado == "NoRespondio") return esCola && ahora <= fin ? "Pendiente" : "No respondió";
+                // Bloque abierto. En el bloque cola todos entran como NoRespondio:
+                // mientras la cola siga abierta están pendientes.
                 return "Pendiente";
             }
 
@@ -1386,7 +1398,16 @@ namespace tiempo_libre.Services
             var response = new AvancePorBloqueResponse { Anio = anio, FechaConsulta = ahora };
 
             var porBloque = turnos
-                .Select(t => new { Turno = t, Situacion = Clasificar(t.Estado, t.EsBloqueCola, t.FechaHoraFin, t.EmpleadoId) })
+                .Select(t =>
+                {
+                    var situacion = Clasificar(t.Estado, t.FechaHoraFin);
+                    return new
+                    {
+                        Turno = t,
+                        Situacion = situacion,
+                        CapturoDespues = situacion != "Capturó" && yaCapturaron.Contains(t.EmpleadoId)
+                    };
+                })
                 .GroupBy(x => x.Turno.EsBloqueCola ? (int?)null : x.Turno.NumeroBloque)
                 .OrderBy(g => g.Key == null ? int.MaxValue : g.Key.Value);
 
@@ -1406,7 +1427,8 @@ namespace tiempo_libre.Services
                     Capturaron = g.Count(x => x.Situacion == "Capturó"),
                     Pendientes = g.Count(x => x.Situacion == "Pendiente"),
                     NoRespondieron = g.Count(x => x.Situacion == "No respondió"),
-                    Saltados = g.Count(x => x.Situacion == "Saltado")
+                    Saltados = g.Count(x => x.Situacion == "Saltado"),
+                    CapturaronDespues = g.Count(x => x.CapturoDespues)
                 };
                 bloque.PorcentajeCapturado = Porcentaje(bloque.Capturaron, bloque.Total);
 
@@ -1422,6 +1444,7 @@ namespace tiempo_libre.Services
                         Pendientes = a.Count(x => x.Situacion == "Pendiente"),
                         NoRespondieron = a.Count(x => x.Situacion == "No respondió"),
                         Saltados = a.Count(x => x.Situacion == "Saltado"),
+                        CapturaronDespues = a.Count(x => x.CapturoDespues),
                         Faltantes = a.Where(x => x.Situacion != "Capturó")
                             .OrderBy(x => x.Turno.NombreGrupo).ThenBy(x => x.Turno.FullName)
                             .Select(x => new AvanceFaltanteDto
@@ -1429,7 +1452,7 @@ namespace tiempo_libre.Services
                                 Nomina = x.Turno.Nomina?.ToString() ?? "",
                                 NombreCompleto = x.Turno.FullName,
                                 NombreGrupo = x.Turno.NombreGrupo ?? "",
-                                Situacion = x.Situacion
+                                Situacion = x.CapturoDespues ? $"{x.Situacion} (ya capturó después)" : x.Situacion
                             }).ToList()
                     };
                     area.PorcentajeCapturado = Porcentaje(area.Capturaron, area.Total);

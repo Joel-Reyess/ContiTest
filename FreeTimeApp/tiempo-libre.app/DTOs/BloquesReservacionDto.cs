@@ -290,6 +290,8 @@ namespace tiempo_libre.DTOs
         public int Pendientes { get; set; }
         public int NoRespondieron { get; set; }
         public int Saltados { get; set; }
+        /// <summary>De los que no capturaron en este bloque, cuántos ya capturaron después (en la cola).</summary>
+        public int CapturaronDespues { get; set; }
         public decimal PorcentajeCapturado { get; set; }
         public List<AvanceAreaDto> Areas { get; set; } = new();
     }
@@ -303,6 +305,7 @@ namespace tiempo_libre.DTOs
         public int Pendientes { get; set; }
         public int NoRespondieron { get; set; }
         public int Saltados { get; set; }
+        public int CapturaronDespues { get; set; }
         public decimal PorcentajeCapturado { get; set; }
         /// <summary>Quiénes faltan (pendientes, no respondieron y saltados).</summary>
         public List<AvanceFaltanteDto> Faltantes { get; set; } = new();
@@ -313,7 +316,7 @@ namespace tiempo_libre.DTOs
         public string Nomina { get; set; } = string.Empty;
         public string NombreCompleto { get; set; } = string.Empty;
         public string NombreGrupo { get; set; } = string.Empty;
-        /// <summary>"Pendiente", "No respondió" o "Saltado".</summary>
+        /// <summary>"Pendiente", "No respondió", "Saltado"; con "(ya capturó después)" si aplica.</summary>
         public string Situacion { get; set; } = string.Empty;
     }
 

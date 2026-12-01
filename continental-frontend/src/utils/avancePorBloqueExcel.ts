@@ -34,13 +34,14 @@ export const generarExcelAvancePorBloque = (data: AvancePorBloqueResponse) => {
     'Empleados': b.total,
     'Capturaron': b.capturaron,
     '% capturado': b.porcentajeCapturado,
-    'Faltan': b.pendientes + b.noRespondieron + b.saltados,
+    'No capturaron en el bloque': b.pendientes + b.noRespondieron + b.saltados,
     'Pendientes': b.pendientes,
     'No respondieron': b.noRespondieron,
     'Saltados': b.saltados,
+    'Ya capturaron después': b.capturaronDespues,
   }));
   const hojaBloques = XLSX.utils.json_to_sheet(porBloque);
-  hojaBloques['!cols'] = [{ wch: 12 }, { wch: 12 }, { wch: 17 }, { wch: 17 }, { wch: 11 }, { wch: 11 }, { wch: 12 }, { wch: 8 }, { wch: 11 }, { wch: 16 }, { wch: 9 }];
+  hojaBloques['!cols'] = [{ wch: 12 }, { wch: 12 }, { wch: 17 }, { wch: 17 }, { wch: 11 }, { wch: 11 }, { wch: 12 }, { wch: 26 }, { wch: 11 }, { wch: 16 }, { wch: 9 }, { wch: 22 }];
   XLSX.utils.book_append_sheet(workbook, hojaBloques, 'Por bloque');
 
   const porArea = data.bloques.flatMap((b) =>
@@ -52,14 +53,15 @@ export const generarExcelAvancePorBloque = (data: AvancePorBloqueResponse) => {
       'Empleados': a.total,
       'Capturaron': a.capturaron,
       '% capturado': a.porcentajeCapturado,
-      'Faltan': a.pendientes + a.noRespondieron + a.saltados,
+      'No capturaron en el bloque': a.pendientes + a.noRespondieron + a.saltados,
       'Pendientes': a.pendientes,
       'No respondieron': a.noRespondieron,
       'Saltados': a.saltados,
+      'Ya capturaron después': a.capturaronDespues,
     }))
   );
   const hojaAreas = XLSX.utils.json_to_sheet(porArea);
-  hojaAreas['!cols'] = [{ wch: 12 }, { wch: 12 }, { wch: 28 }, { wch: 8 }, { wch: 11 }, { wch: 11 }, { wch: 12 }, { wch: 8 }, { wch: 11 }, { wch: 16 }, { wch: 9 }];
+  hojaAreas['!cols'] = [{ wch: 12 }, { wch: 12 }, { wch: 28 }, { wch: 8 }, { wch: 11 }, { wch: 11 }, { wch: 12 }, { wch: 26 }, { wch: 11 }, { wch: 16 }, { wch: 9 }, { wch: 22 }];
   XLSX.utils.book_append_sheet(workbook, hojaAreas, 'Por bloque y área');
 
   const faltantes = data.bloques.flatMap((b) =>
@@ -77,8 +79,8 @@ export const generarExcelAvancePorBloque = (data: AvancePorBloqueResponse) => {
   const hojaFaltantes = XLSX.utils.json_to_sheet(
     faltantes.length > 0 ? faltantes : [{ 'Bloque': 'Nadie falta', 'Área': '', 'Grupo': '', 'Nómina': '', 'Nombre': '', 'Situación': '' }]
   );
-  hojaFaltantes['!cols'] = [{ wch: 12 }, { wch: 28 }, { wch: 12 }, { wch: 12 }, { wch: 38 }, { wch: 14 }];
-  XLSX.utils.book_append_sheet(workbook, hojaFaltantes, 'Quiénes faltan');
+  hojaFaltantes['!cols'] = [{ wch: 12 }, { wch: 28 }, { wch: 12 }, { wch: 12 }, { wch: 38 }, { wch: 34 }];
+  XLSX.utils.book_append_sheet(workbook, hojaFaltantes, 'Quiénes no capturaron');
 
   descargar(workbook, `Avance_por_bloque_${data.anio}_${format(new Date(), 'yyyy-MM-dd_HH-mm')}.xlsx`);
 };
