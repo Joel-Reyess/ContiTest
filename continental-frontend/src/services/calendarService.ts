@@ -2,10 +2,55 @@ import type { CalendarData, Group, Manning } from '../interfaces/Calendar.interf
 import { fechaLocalISO } from '@/utils/fechaLocal';
 import type { ApiResponse, CalcularAusenciasRequest, CalcularAusenciasResponse } from '../interfaces/Api.interface';
 
+// ¿De dónde viene la marca de un día? (2-dic-2026)
+export interface OrigenDiaRegistro {
+  id: number;
+  fuente: string;
+  descripcion: string;
+  origen: string;
+  estado: string;
+  vigente: boolean;
+  pintaElDia: boolean;
+  fechaRegistro?: string | null;
+  registradoPor?: string | null;
+  observaciones?: string | null;
+}
+
+export interface OrigenDia {
+  empleadoId: number;
+  nomina?: number | null;
+  nombreCompleto: string;
+  fecha: string;
+  marcaEnCalendario?: string | null;
+  tipoEnCalendario?: string | null;
+  registros: OrigenDiaRegistro[];
+}
+
 /**
  * Servicio para manejar datos del calendario de manning
  */
 export class CalendarService {
+  /**
+   * Todo lo que la app tiene registrado para un empleado en un día (vacaciones,
+   * permisos, reprogramaciones), con quién y cuándo lo registró. Solo lectura.
+   * Llama a: GET /api/calendario/usuario/{userId}/origen-dia?fecha=AAAA-MM-DD
+   */
+  static async getOrigenDia(userId: number, fecha: string): Promise<OrigenDia> {
+    const { httpClient } = await import("@/services/httpClient");
+    try {
+      const response = await httpClient.get<ApiResponse<OrigenDia>>(
+        `/api/calendario/usuario/${userId}/origen-dia?fecha=${encodeURIComponent(fecha)}`
+      );
+      if (!response.success || !response.data) {
+        throw new Error(response.errorMsg || 'No se pudo consultar el día');
+      }
+      return response.data as unknown as OrigenDia;
+    } catch (error) {
+      const e = error as { message?: string; errorMsg?: string; response?: { data?: { errorMsg?: string } } };
+      throw new Error(e?.response?.data?.errorMsg || e?.errorMsg || e?.message || 'No se pudo consultar el día');
+    }
+  }
+
   private static groups: Group[] = [
     { id: 'grupo1', name: 'Grupo 1', color: '#FF6B35' },
     { id: 'grupo2', name: 'Grupo 2', color: '#F7931E' },

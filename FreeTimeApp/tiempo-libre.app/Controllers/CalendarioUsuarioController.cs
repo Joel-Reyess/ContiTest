@@ -67,5 +67,28 @@ namespace tiempo_libre.Controllers
                 return StatusCode(500, errorResponse);
             }
         }
-    }
+
+        /// <summary>
+        /// ¿De dónde viene la marca de un día? Todo lo registrado para el empleado
+        /// en esa fecha, con quién y cuándo lo registró. Solo lectura.
+        /// </summary>
+        [HttpGet("{usuarioId}/origen-dia")]
+        [Authorize(Roles = "SuperUsuario,Administrador")]
+        public async Task<IActionResult> ObtenerOrigenDia([FromRoute] int usuarioId, [FromQuery] string fecha)
+        {
+            try
+            {
+                if (!DateOnly.TryParseExact(fecha, "yyyy-MM-dd", out var dia))
+                    return BadRequest(new ApiResponse<OrigenDiaResponse>(false, null, "La fecha debe venir como año-mes-día (2026-12-01)."));
+
+                var response = await _calendarioService.ObtenerOrigenDiaAsync(usuarioId, dia);
+                return response.Success ? Ok(response) : NotFound(response);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error al consultar el origen del día {Fecha} del usuario {UsuarioId}", fecha, usuarioId);
+                return StatusCode(500, new ApiResponse<OrigenDiaResponse>(false, null, $"Error inesperado: {ex.Message}"));
+            }
+        }
+}
 }
