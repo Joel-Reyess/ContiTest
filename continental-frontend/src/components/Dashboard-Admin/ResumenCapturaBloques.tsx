@@ -5,6 +5,7 @@ import { EstadisticasBloques } from "./EstadisticasBloques";
 import { EstadisticasEmpleados } from "./EstadisticasEmpleados";
 import { AvancePorBloque } from "./AvancePorBloque";
 import { CruceSapPanel } from "./CruceSapPanel";
+import { FechasInvertidasSapPanel } from "./FechasInvertidasSapPanel";
 
 /**
  * HU21: avance de la captura de un año (bloques y empleados).
@@ -110,6 +111,7 @@ export const ResumenCapturaBloques = ({ anio, version = 0 }: { anio: number; ver
 
       <AvancePorBloque anio={anio} version={version + cambios} />
       <CruceSapPanel anio={anio} onCambio={() => setCambios((n) => n + 1)} />
+      <FechasInvertidasSapPanel />
     </div>
   );
 };
