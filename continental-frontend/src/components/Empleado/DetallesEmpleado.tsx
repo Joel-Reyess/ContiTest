@@ -1,4 +1,4 @@
-import { ArrowLeft, CalendarPlus2, Download, Key, UserCheck, Edit2, Check, X, Clock, FileText, Building2 } from "lucide-react";
+import { ArrowLeft, CalendarPlus2, Download, Key, UserCheck, Edit2, Check, X, Clock, FileText, Building2, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { Button } from "../ui/button";
@@ -31,6 +31,7 @@ import { OvertimeCalendar } from '../Dashboard-Area/OvertimeCalendar';
 import useAuth from '@/hooks/useAuth';
 import { RegistrarPermisoModal } from "@/components/Empleado/RegistrarPermisoModal";
 import { ExtenderIncapacidadModal } from "@/components/Empleado/ExtenderIncapacidadModal";
+import { OrigenDiaModal } from "@/components/Empleado/OrigenDiaModal";
 import { SolicitarReprogramacionDiaEmpresaModal } from "@/components/Dashboard-Empleados/SolicitarReprogramacionDiaEmpresaModal";
 import { SolicitarVacacionLaboradaModal } from "@/components/Dashboard-Empleados/SolicitarVacacionLaboradaModal";
 import { SolicitarReprogramacionPostIncapacidadModal } from "@/components/Dashboard-Empleados/SolicitarReprogramacionPostIncapacidadModal";
@@ -108,6 +109,8 @@ export const DetallesEmpleado = ({
 
   const [showPermisoModal, setShowPermisoModal] = useState(false);
   const [showExtenderModal, setShowExtenderModal] = useState(false);
+  // ¿De dónde viene la marca de un día? (consulta, solo superusuario)
+  const [showOrigenDiaModal, setShowOrigenDiaModal] = useState(false);
   const [showReprogDiaEmpresaModal, setShowReprogDiaEmpresaModal] = useState(false);
   const [showVacacionLaboradaModal, setShowVacacionLaboradaModal] = useState(false);
   // Reprogramación post-incapacidad: el comité sindical la pide desde su vista;
@@ -1120,6 +1123,18 @@ const handleRemoveDay = async (fecha: string) => {
                 Reasignar turno
               </Button>
             )}
+            {/* 9. ¿De dónde viene la marca de un día?: quién y cuándo registró la
+                V, la S o el permiso que se ve en el calendario. Solo consulta. */}
+            {isSuperUsuario && (
+              <Button
+                variant="outline"
+                onClick={() => setShowOrigenDiaModal(true)}
+                className="flex items-center gap-2 w-[225px] h-[45px] border-gray-400 text-gray-700 rounded-lg hover:bg-gray-50"
+              >
+                <Search size={16} />
+                ¿De dónde viene un día?
+              </Button>
+            )}
           </div>
         </div>
 
@@ -1303,6 +1318,15 @@ const handleRemoveDay = async (fecha: string) => {
                       }
                       refreshCalendar();
                   }}
+              />
+          )}
+          {showOrigenDiaModal && sindicalizado && id && (
+              <OrigenDiaModal
+                  show={showOrigenDiaModal}
+                  onClose={() => setShowOrigenDiaModal(false)}
+                  empleadoId={parseInt(id)}
+                  nombreEmpleado={sindicalizado.nombre}
+                  nomina={sindicalizado.noNomina}
               />
           )}
           {showExtenderModal && sindicalizado && (
