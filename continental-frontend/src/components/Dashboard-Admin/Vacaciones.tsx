@@ -6,6 +6,7 @@ import { DiasEmpresaEnDescanso } from "./DiasEmpresaEnDescanso";
 import { VacacionesGeneral } from "./VacacionesGeneral";
 import { VacacionesCalendario } from "./VacacionesCalendario";
 import { ConfigEdicionDias } from "./ConfigEdicionDias";
+import { FechasInvertidasSapPanel } from "./FechasInvertidasSapPanel";
 import { vacacionesService } from '@/services/vacacionesService';
 import type { VacacionesConfig } from '@/interfaces/Vacaciones.interface';
 import { Input } from '@/components/ui/input';
@@ -414,6 +415,11 @@ export const Vacaciones = () => {
           </div>
         )}
         {activeTab === 'general' && (
+          <div className="space-y-6">
+          {/* Permisos de SAP con día/mes invertidos (solo superusuario). Va aquí
+              y no dentro del avance de la captura para que salga en cualquier
+              periodo, haya o no bloques generados. */}
+          <FechasInvertidasSapPanel />
           <VacacionesGeneral
             key={versionPanel}
             onNotification={showNotification}
@@ -436,6 +442,7 @@ export const Vacaciones = () => {
               setEditableConfig(editableDesde(updatedConfig));
             }}
           />
+          </div>
         )}
 
         {activeTab === 'calendario' && (
