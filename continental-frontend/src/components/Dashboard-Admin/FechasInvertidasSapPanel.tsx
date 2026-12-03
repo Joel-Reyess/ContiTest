@@ -12,7 +12,12 @@ import { fechasInvertidasSapService, type FechaInvertidaSap } from "@/services/f
  * Hasta el arreglo del 31-jul-2026 la carga leía "12/01/2026" (12 de enero) como
  * 1 de diciembre. Lo que se cargó antes se quedó así y sigue pintando su letra
  * (V, S, incapacidad) en el mes equivocado. Aquí se listan y el superusuario los
- * regresa a su fecha. Si no hay ninguno, el panel no se muestra.
+ * regresa a su fecha.
+ *
+ * 3-dic-2026: antes se escondía si no había ninguno o si la consulta fallaba, y
+ * vivía dentro del avance de la captura (que solo sale con bloques generados).
+ * El superusuario no podía distinguir "no hay" de "no cargó". Ahora va arriba de
+ * la pestaña General de Vacaciones y siempre dice en qué quedó la revisión.
  */
 
 const dia = (iso: string) => {
@@ -25,6 +30,7 @@ export const FechasInvertidasSapPanel = ({ onCambio }: { onCambio?: () => void }
   const { hasRole } = useAuth();
   const esSuperUsuario = hasRole(UserRole.SUPER_ADMIN);
   const [registros, setRegistros] = useState<FechaInvertidaSap[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(false);
   const [abierto, setAbierto] = useState(false);
   const [seleccion, setSeleccion] = useState<Set<number>>(new Set());
@@ -36,6 +42,7 @@ export const FechasInvertidasSapPanel = ({ onCambio }: { onCambio?: () => void }
     if (!esSuperUsuario) return;
     let cancelado = false;
     setCargando(true);
+    setError(null);
     fechasInvertidasSapService.listar()
       .then((r) => {
         if (cancelado) return;
@@ -44,13 +51,40 @@ export const FechasInvertidasSapPanel = ({ onCambio }: { onCambio?: () => void }
         setSeleccion(new Set(r.registros.filter((x) => x.confianza === "Alta").map((x) => x.id)));
         setConfirmando(false);
       })
-      // Es una revisión de apoyo: si falla no se estorba la pantalla.
-      .catch(() => { if (!cancelado) setRegistros(null); })
+      .catch((e) => {
+        if (cancelado) return;
+        setRegistros(null);
+        setError(e instanceof Error ? e.message : "No se pudo hacer la revisión");
+      })
       .finally(() => { if (!cancelado) setCargando(false); });
     return () => { cancelado = true; };
   }, [esSuperUsuario, recarga]);
 
-  if (!esSuperUsuario || !registros || registros.length === 0) return null;
+  if (!esSuperUsuario) return null;
+
+  const actualizar = (
+    <Button variant="outline" className="h-9 flex items-center gap-2" onClick={() => setRecarga((n) => n + 1)} disabled={cargando}>
+      <RefreshCw size={14} className={cargando ? "animate-spin" : ""} />
+      <span>Actualizar</span>
+    </Button>
+  );
+
+  // Sin registros que corregir (o sin poder revisar): una sola línea que dice por qué.
+  if (!registros || registros.length === 0) {
+    const texto = cargando
+      ? "Revisando permisos de SAP con el día y el mes invertidos..."
+      : error
+        ? `No se pudo revisar si hay permisos de SAP con el día y el mes invertidos: ${error}`
+        : registros
+          ? "Permisos de SAP con el día y el mes invertidos: ninguno. No hay fechas que corregir."
+          : "Permisos de SAP con el día y el mes invertidos: sin revisar.";
+    return (
+      <div className={`bg-white border rounded-lg px-4 py-2 flex items-center justify-between gap-3 flex-wrap ${error ? "border-red-200" : "border-gray-200"}`}>
+        <p className={`text-sm ${error ? "text-red-700" : "text-gray-600"}`}>{texto}</p>
+        {actualizar}
+      </div>
+    );
+  }
 
   const todos = seleccion.size === registros.length;
   const alternar = (id: number) =>
@@ -89,10 +123,7 @@ export const FechasInvertidasSapPanel = ({ onCambio }: { onCambio?: () => void }
             diciembre) y por eso aparece una V, una S o una incapacidad en un día que no corresponde.
           </p>
         </div>
-        <Button variant="outline" className="h-9 flex items-center gap-2" onClick={() => setRecarga((n) => n + 1)} disabled={cargando}>
-          <RefreshCw size={14} className={cargando ? "animate-spin" : ""} />
-          <span>Actualizar</span>
-        </Button>
+        {actualizar}
       </div>
 
       <button type="button" className="flex items-center gap-1 text-sm font-medium text-continental-black hover:underline" onClick={() => setAbierto((v) => !v)}>
