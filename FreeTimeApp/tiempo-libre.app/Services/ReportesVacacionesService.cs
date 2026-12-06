@@ -63,6 +63,10 @@ namespace tiempo_libre.Services
                             from vacacionManual in vacacionManualJoin.DefaultIfEmpty()
                             where bloque.AnioGeneracion == anioObjetivo
                                   && bloque.EsBloqueCola
+                                  // Quien se dio de baja (Desactivado/Suspendido, p. ej. desde el
+                                  // cruce contra SAP) conserva su turno en la cola, pero ya no
+                                  // falta por capturar: mismo criterio que bloques y "no respondieron".
+                                  && empleado.Status == tiempo_libre.Models.Enums.UserStatus.Activo
                             select new
                             {
                                 asignacion,
