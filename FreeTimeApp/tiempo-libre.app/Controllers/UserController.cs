@@ -532,6 +532,14 @@ namespace tiempo_libre.app.Controllers
                 query = query.Where(u => u.GrupoId == request.GrupoId.Value);
             }
 
+            // Rol semanal, constancias y permutas piden solo a los activos: los
+            // dados de baja (p. ej. desde el cruce contra SAP) seguían saliendo
+            // ahí (15-dic-2026). Plantilla no lo manda y sigue viendo a todos.
+            if (request.SoloActivos == true)
+            {
+                query = query.Where(u => u.Status == UserStatus.Activo);
+            }
+
             var totalUsers = await query.CountAsync();
             var totalPages = (int)Math.Ceiling((double)totalUsers / pageSize);
 
@@ -1727,6 +1735,8 @@ namespace tiempo_libre.app.Controllers
         public int? GrupoId { get; set; }
         public int? Page { get; set; }
         public int? PageSize { get; set; }
+        /// <summary>true = sin dados de baja. Sin mandar = todos (como antes).</summary>
+        public bool? SoloActivos { get; set; }
     }
 
     public class PaginatedEmpleadosResponse

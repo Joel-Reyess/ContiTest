@@ -155,6 +155,13 @@ namespace tiempo_libre.Services
                 if (motivoNoLaborable != null)
                     return new ApiResponse<SolicitudReprogramacionResponse>(false, null, motivoNoLaborable);
 
+                // Tampoco a un descanso de su rol (15-dic-2026): ese día ya lo
+                // tiene libre y la vacación se perdería.
+                var grupoDelEmpleado = await _db.Users.Where(u => u.Id == request.EmpleadoId).Select(u => u.GrupoId).FirstOrDefaultAsync();
+                if ((await DiasNoCapturables.DescansosPorRolAsync(_db, grupoDelEmpleado, new[] { request.FechaNueva })).Count > 0)
+                    return new ApiResponse<SolicitudReprogramacionResponse>(false, null,
+                        $"La fecha nueva ({DiasNoCapturables.Listar(new[] { request.FechaNueva })}) es día de descanso por su rol.");
+
                 // 7. Validar que no exista ya una vacación programada en la fecha nueva.
                 //    El mensaje dice QUÉ hay ese día: con solo "ya tiene una
                 //    vacación" se leía como "la solicitud ya está en proceso" y la
@@ -1111,6 +1118,15 @@ namespace tiempo_libre.Services
                 {
                     response.EsValida = false;
                     response.MotivoInvalidez = "No se puede reprogramar una vacación a un día inhábil o festivo";
+                    return new ApiResponse<ValidarReprogramacionResponse>(true, response, null);
+                }
+
+                // Misma regla que la captura real (SolicitarReprogramacionAsync).
+                var motivoFechaNueva = await DiasNoCapturables.MotivoFechaNuevaAsync(_db, request.EmpleadoId, request.FechaNueva);
+                if (motivoFechaNueva != null)
+                {
+                    response.EsValida = false;
+                    response.MotivoInvalidez = motivoFechaNueva;
                     return new ApiResponse<ValidarReprogramacionResponse>(true, response, null);
                 }
 

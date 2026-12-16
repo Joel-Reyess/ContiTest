@@ -251,7 +251,8 @@ export const Reportes = () => {
         empleadosService.getEmpleadosSindicalizados({
           AreaId: areaId,
           Page: 1,
-          PageSize: TAMANO_PAGINA
+          PageSize: TAMANO_PAGINA,
+          SoloActivos: true
         }),
         60000,
         "empleados sindicalizados"
@@ -265,7 +266,8 @@ export const Reportes = () => {
           empleadosService.getEmpleadosSindicalizados({
             AreaId: areaId,
             Page: pagina,
-            PageSize: TAMANO_PAGINA
+            PageSize: TAMANO_PAGINA,
+            SoloActivos: true
           }),
           60000,
           `empleados sindicalizados (pagina ${pagina})`

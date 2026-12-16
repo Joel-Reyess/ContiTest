@@ -195,29 +195,43 @@ namespace tiempo_libre.Services
                     }
                 }
 
-                // Días de común acuerdo (no los de la empresa): igual que en la
-                // pantalla del operador, ni en festivo ni antes de que abra la
-                // captura del año que se programa (26-nov-2026: en productivo
-                // aparecieron días de 2027 en constancias y reportes, algunos en
-                // festivo, antes de liberar los bloques).
-                var esDeEmpresa = request.TipoVacacion is "Automatica" or "AsignadaAutomaticamente" or "DiaEmpresaReprogramado";
-                if (!esDeEmpresa && request.FechasVacaciones.Count > 0)
+                // Ni festivos ni descansos de su rol, sea de común acuerdo o por la
+                // empresa (15-dic-2026: el jefe y el superusuario podían capturar
+                // en el descanso del rol —ej. 24 y 25 de noviembre— y los días por
+                // la empresa también en festivo; la pantalla del operador ya los
+                // rechazaba).
+                if (request.FechasVacaciones.Count > 0)
                 {
-                    var fechas = request.FechasVacaciones.Distinct().ToList();
-                    var festivos = await _db.DiasInhabiles
-                        .Where(d => fechas.Contains(d.Fecha))
-                        .Select(d => d.Fecha)
-                        .Distinct()
-                        .ToListAsync();
+                    var fechasDia = request.FechasVacaciones.Distinct().OrderBy(f => f).ToList();
+                    var festivos = await DiasNoCapturables.FestivosAsync(_db, fechasDia);
                     if (festivos.Count > 0)
                     {
                         await transaction.RollbackAsync();
                         return new ApiResponse<AsignacionManualResponse>(false, null,
-                            "Son días inhábiles (festivos): " +
-                            string.Join(", ", festivos.OrderBy(f => f).Select(f => f.ToString("ddd dd/MM/yyyy", new System.Globalization.CultureInfo("es-MX")))) +
-                            ". Quita esas fechas de la selección.");
+                            "No se puede capturar en días inhábiles (festivos): " +
+                            DiasNoCapturables.Listar(festivos) + ". Quita esas fechas de la selección.");
                     }
 
+                    var descansos = await DiasNoCapturables.DescansosPorRolAsync(_db, empleado.GrupoId, fechasDia, _logger);
+                    if (descansos.Count > 0)
+                    {
+                        await transaction.RollbackAsync();
+                        _logger.LogWarning("Asignación manual rechazada en descanso del rol: empleado {EmpleadoId}, fechas {Fechas}, usuario {Usuario}",
+                            request.EmpleadoId, string.Join(",", descansos.Select(f => f.ToString("yyyy-MM-dd"))), usuarioAsignaId);
+                        return new ApiResponse<AsignacionManualResponse>(false, null,
+                            "No se puede capturar en días de descanso por su rol: " +
+                            DiasNoCapturables.Listar(descansos) + ". Quita esas fechas de la selección.");
+                    }
+                }
+
+                // Días de común acuerdo (no los de la empresa): igual que en la
+                // pantalla del operador, ni antes de que abra la captura del año
+                // que se programa (26-nov-2026: en productivo aparecieron días de
+                // 2027 en constancias y reportes antes de liberar los bloques).
+                var esDeEmpresa = request.TipoVacacion is "Automatica" or "AsignadaAutomaticamente" or "DiaEmpresaReprogramado";
+                if (!esDeEmpresa && request.FechasVacaciones.Count > 0)
+                {
+                    var fechas = request.FechasVacaciones.Distinct().ToList();
                     var config = await Helpers.CapturaAnualHelper.ConfiguracionAsync(_db);
                     var anioEnProgramacion = Helpers.CapturaAnualHelper.AnioEnProgramacion(config);
                     var ultimoAbierto = Math.Max(config?.AnioVigente ?? int.MaxValue, anioEnProgramacion ?? int.MinValue);

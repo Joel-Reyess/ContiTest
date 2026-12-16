@@ -64,6 +64,7 @@ export const PermutaModal = ({
                 const resp = await empleadosService.getEmpleadosSindicalizados({
                     AreaId: empleadoOrigen.area?.areaId,
                     PageSize: 1000,
+                    SoloActivos: true,
                 });
 
                 const filtered = resp.usuarios.filter(

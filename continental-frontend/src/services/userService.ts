@@ -1,6 +1,7 @@
 import { httpClient } from "@/services/httpClient";
 import type { ApiResponse, RegisterRequest } from "@/interfaces/Api.interface";
 import type { User, UsersListResponse, UserUpdate } from "@/interfaces/User.interface";
+import { globalEmpleadosCache } from "@/utils/globalEmpleadosCache";
 
 export const userService = {
   async getUserList(page: number = 1, pageSize: number = 10): Promise<UsersListResponse> {
@@ -249,6 +250,10 @@ export const userService = {
       if (!userData) {
         throw new Error("Invalid response from server");
       }
+
+      // La lista de empleados se guarda 15 min en el navegador: sin esto,
+      // Plantilla y el rol semanal seguían mostrando la máquina anterior.
+      globalEmpleadosCache.clear();
 
       return userData as unknown as User;
     } catch (error) {

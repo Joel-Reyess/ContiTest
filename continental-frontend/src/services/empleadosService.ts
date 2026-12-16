@@ -37,7 +37,8 @@ class EmpleadosService {
           AreaId: request.AreaId,
           GrupoId: request.GrupoId,
           Page: request.Page || 1,
-          PageSize: request.PageSize || 25
+          PageSize: request.PageSize || 25,
+          SoloActivos: request.SoloActivos || undefined
         }
       );
 
