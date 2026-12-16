@@ -1,5 +1,5 @@
 ﻿import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Users, Calendar as CalendarIcon, Download } from "lucide-react";
+import { ChevronLeft, ChevronRight, Users, Calendar as CalendarIcon, Download, Pencil, Check, X } from "lucide-react";
 import { format, addWeeks, startOfWeek, startOfYear } from "date-fns";
 import { es } from "date-fns/locale";
 import { useNavigate } from "react-router-dom";
@@ -7,6 +7,7 @@ import useAuth from "@/hooks/useAuth";
 import { areasService } from "@/services/areasService";
 import { rolesService, type WeeklyRolesResponse, type WeeklyRoleEntry } from "@/services/rolesService";
 import { empleadosService } from "@/services/empleadosService";
+import { userService } from "@/services/userService";
 import type { Area, Grupo } from "@/interfaces/Areas.interface";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -46,6 +47,11 @@ const WeeklyRoles = () => {
     const [loadingGroups, setLoadingGroups] = useState(false);
     const [loadingWeek, setLoadingWeek] = useState(false);
     const [loadingEmployees, setLoadingEmployees] = useState(false);
+    // Máquina editable desde el rol (15-dic-2026): los jefes la cambiaban uno por
+    // uno en Plantilla. Es el mismo dato y el mismo endpoint, así que Plantilla
+    // ve el cambio. Pueden los mismos roles que el backend deja editarla.
+    const [editandoMaquina, setEditandoMaquina] = useState<{ id: number; valor: string } | null>(null);
+    const [guardandoMaquina, setGuardandoMaquina] = useState(false);
     const [exporting, setExporting] = useState(false);
     const [exportingAll, setExportingAll] = useState(false);
     const [customWeekStart, setCustomWeekStart] = useState<string>("");
@@ -67,6 +73,7 @@ const WeeklyRoles = () => {
     const isBoss = hasRole(UserRole.AREA_ADMIN);
     const isAdmin = hasRole(UserRole.SUPER_ADMIN);
     const isGerenteORH = hasRole(UserRole.GERENTE_BT) || hasRole(UserRole.RH);
+    const puedeEditarMaquina = isAdmin || isBoss || isIndustrial || hasRole(UserRole.LEADER);
     // El delegado y el comité sindical sí ven toda la planta (es su función).
     // El sindicalizado de a pie no: solo su propio grupo.
     const isDelegado =
@@ -319,6 +326,7 @@ const WeeklyRoles = () => {
                 const resp = await empleadosService.getEmpleadosSindicalizados({
                     GrupoId: parseInt(selectedGroup, 10),
                     PageSize: 500,
+                    SoloActivos: true,
                 });
 
                 const emps = (resp.usuarios || []).map((u) => ({
@@ -372,6 +380,7 @@ const WeeklyRoles = () => {
                 const resp = await empleadosService.getEmpleadosSindicalizados({
                     GrupoId: parseInt(selectedGroup, 10),
                     PageSize: 500,
+                    SoloActivos: true,
                 });
                 const emps = (resp.usuarios || []).map((u) => ({
                     id: u.id,
@@ -401,6 +410,31 @@ const WeeklyRoles = () => {
         };
         loadEmployees();
     }, [selectedGroup, isBoss]); // ✅ Agregar isBoss como dependencia
+
+    const guardarMaquina = async () => {
+        if (!editandoMaquina) return;
+        const valor = editandoMaquina.valor.trim();
+        if (!valor) {
+            toast.error("Escribe la máquina.");
+            return;
+        }
+        setGuardandoMaquina(true);
+        try {
+            await userService.updateMaquina(editandoMaquina.id, valor);
+            const actualizar = <T extends { id: number; maquina?: string }>(lista: T[]) =>
+                lista.map((e) => (e.id === editandoMaquina.id ? { ...e, maquina: valor } : e));
+            setGroupEmployees((prev) => actualizar(prev));
+            const grupoId = parseInt(selectedGroup, 10);
+            const enCache = employeesCache.get(grupoId);
+            if (enCache) employeesCache.set(grupoId, actualizar(enCache));
+            toast.success("Máquina actualizada");
+            setEditandoMaquina(null);
+        } catch (error: any) {
+            toast.error(error?.message || "No se pudo actualizar la máquina");
+        } finally {
+            setGuardandoMaquina(false);
+        }
+    };
 
     const weekDays = useMemo(() => buildWeekDays(weekStart), [weekStart]);
 
@@ -517,6 +551,7 @@ const WeeklyRoles = () => {
                 const empleadosResp = await empleadosService.getEmpleadosSindicalizados({
                     GrupoId: group.grupoId,
                     PageSize: 500,
+                    SoloActivos: true,
                 });
                 const emps = (empleadosResp.usuarios || []).map((u) => ({
                     id: u.id,
@@ -569,6 +604,7 @@ const WeeklyRoles = () => {
                 const empleadosResp = await empleadosService.getEmpleadosSindicalizados({
                     GrupoId: group.grupoId,
                     PageSize: 500,
+                    SoloActivos: true,
                 });
                 const emps = (empleadosResp.usuarios || []).map((u) => ({
                     id: u.id,
@@ -845,10 +881,62 @@ const WeeklyRoles = () => {
                                 <tr key={emp.id} className="border-t border-gray-100">
                                     <td className="px-4 py-2">
                                         <div className="font-semibold text-gray-800 leading-tight">{emp.nomina}</div>
-                                        <div className="text-xs text-gray-600 uppercase">
-                                            {emp.fullName}
-                                            {emp.maquina && <span className="ml-1 text-blue-600 font-medium">({emp.maquina})</span>}
-                                        </div>
+                                        <div className="text-xs text-gray-600 uppercase">{emp.fullName}</div>
+                                        {editandoMaquina?.id === emp.id ? (
+                                            <div className="mt-1 flex items-center gap-1">
+                                                <input
+                                                    autoFocus
+                                                    maxLength={50}
+                                                    aria-label={`Máquina de ${emp.fullName}`}
+                                                    placeholder="Máquina"
+                                                    className="h-7 w-32 rounded border border-gray-300 px-2 text-xs"
+                                                    value={editandoMaquina.valor}
+                                                    disabled={guardandoMaquina}
+                                                    onChange={(e) => setEditandoMaquina({ id: emp.id, valor: e.target.value })}
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === "Enter") guardarMaquina();
+                                                        if (e.key === "Escape") setEditandoMaquina(null);
+                                                    }}
+                                                />
+                                                <button
+                                                    type="button"
+                                                    title="Guardar máquina"
+                                                    className="p-1 rounded text-green-700 hover:bg-green-50 disabled:opacity-50"
+                                                    disabled={guardandoMaquina}
+                                                    onClick={guardarMaquina}
+                                                >
+                                                    <Check size={14} />
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    title="Cancelar"
+                                                    className="p-1 rounded text-gray-500 hover:bg-gray-100 disabled:opacity-50"
+                                                    disabled={guardandoMaquina}
+                                                    onClick={() => setEditandoMaquina(null)}
+                                                >
+                                                    <X size={14} />
+                                                </button>
+                                            </div>
+                                        ) : (emp.maquina || puedeEditarMaquina) && (
+                                            <div className="mt-0.5 flex items-center gap-1 text-xs">
+                                                {emp.maquina ? (
+                                                    <span className="text-blue-600 font-medium">Máquina: {emp.maquina}</span>
+                                                ) : (
+                                                    <span className="text-gray-400">Sin máquina</span>
+                                                )}
+                                                {puedeEditarMaquina && (
+                                                    <button
+                                                        type="button"
+                                                        title="Editar máquina"
+                                                        aria-label={`Editar máquina de ${emp.fullName}`}
+                                                        className="p-0.5 rounded text-gray-500 hover:text-continental-black hover:bg-gray-100"
+                                                        onClick={() => setEditandoMaquina({ id: emp.id, valor: emp.maquina ?? "" })}
+                                                    >
+                                                        <Pencil size={12} />
+                                                    </button>
+                                                )}
+                                            </div>
+                                        )}
                                     </td>
                                     {weekDays.map((day, idx) => {
                                         const shift = getShiftForDay(emp, day);

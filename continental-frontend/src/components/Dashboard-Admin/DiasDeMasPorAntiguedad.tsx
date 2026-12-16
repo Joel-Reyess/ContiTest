@@ -5,6 +5,7 @@ import { es } from "date-fns/locale";
 import { toast } from "sonner";
 import { AlertTriangle, Check, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { BuscadorTabla, coincideBusqueda } from "./BuscadorTabla";
 import { useVacationConfig } from "@/hooks/useVacationConfig";
 import {
     vacacionesRetenidasService,
@@ -44,6 +45,13 @@ export const DiasDeMasPorAntiguedad = () => {
     const [excesos, setExcesos] = useState<ExcesoAntiguedad[] | null>(null);
     const [cargandoExcesos, setCargandoExcesos] = useState(false);
     const [abierto, setAbierto] = useState<number | null>(null);
+    // Filtra las dos tablas en pantalla (15-dic-2026).
+    const [busqueda, setBusqueda] = useState("");
+
+    const retenidasVisibles = (retenidas ?? []).filter((r) =>
+        coincideBusqueda(busqueda, r.nomina, r.nombre, r.area, r.grupo));
+    const excesosVisibles = (excesos ?? []).filter((x) =>
+        coincideBusqueda(busqueda, x.nomina, x.nombre, x.area, x.grupo));
 
     const fecha = (iso: string) => format(new Date(`${iso.slice(0, 10)}T00:00:00`), "EEE dd/MM/yyyy", { locale: es });
     const fechaHora = (iso: string) => format(new Date(iso), "dd/MM/yyyy HH:mm", { locale: es });
@@ -122,6 +130,7 @@ export const DiasDeMasPorAntiguedad = () => {
 
             {/* Días retenidos */}
             <section className="space-y-3">
+                <BuscadorTabla valor={busqueda} onCambio={setBusqueda} />
                 <div className="flex flex-wrap items-end gap-3">
                     <h3 className="font-semibold mr-auto">Días retenidos del Excel</h3>
                     <select
@@ -154,7 +163,14 @@ export const DiasDeMasPorAntiguedad = () => {
                                 </tr>
                             </thead>
                             <tbody>
-                                {retenidas.map((r) => (
+                                {retenidasVisibles.length === 0 && (
+                                    <tr>
+                                        <td colSpan={9} className="px-3 py-3 text-center text-continental-gray-1">
+                                            Nadie coincide con «{busqueda}».
+                                        </td>
+                                    </tr>
+                                )}
+                                {retenidasVisibles.map((r) => (
                                     <tr key={r.id} className="border-t align-top">
                                         <td className="px-3 py-1.5 tabular-nums">{r.nomina}</td>
                                         <td className="px-3 py-1.5">{r.nombre}</td>
@@ -264,7 +280,14 @@ export const DiasDeMasPorAntiguedad = () => {
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        {excesos.map((x) => (
+                                        {excesosVisibles.length === 0 && (
+                                            <tr>
+                                                <td colSpan={7} className="px-3 py-3 text-center text-continental-gray-1">
+                                                    Nadie coincide con «{busqueda}».
+                                                </td>
+                                            </tr>
+                                        )}
+                                        {excesosVisibles.map((x) => (
                                             <Fragment key={x.empleadoId}>
                                                 <tr className="border-t">
                                                     <td className="px-3 py-1.5 tabular-nums">{x.nomina ?? "—"}</td>

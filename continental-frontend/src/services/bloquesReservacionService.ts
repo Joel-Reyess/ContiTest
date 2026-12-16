@@ -4,6 +4,7 @@
  */
 
 import { httpClient } from '@/services/httpClient';
+import { globalEmpleadosCache } from '@/utils/globalEmpleadosCache';
 import type {
   ApiResponse,
   GenerarBloquesRequest,
@@ -469,6 +470,9 @@ export class BloquesReservacionService {
       if (!response.success || !response.data) {
         throw new Error(response.errorMsg || 'No se pudo cambiar el estatus');
       }
+      // La lista de empleados se guarda 15 min en el navegador: sin esto, los
+      // dados de baja seguían en Plantilla y en el rol semanal hasta que vencía.
+      globalEmpleadosCache.clear();
       return response.data as unknown as CambiarEstatusCruceSapResponse;
     } catch (error) {
       console.error('Error en cambiarEstatusCruceSap:', error);

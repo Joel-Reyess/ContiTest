@@ -762,7 +762,8 @@ export const Reportes = () => {
                         empleadosService.getEmpleadosSindicalizados({
                             AreaId: areaIdConstancia,
                             Page: pagina,
-                            PageSize: 1000
+                            PageSize: 1000,
+                            SoloActivos: true
                         }),
                         60000,
                         "empleados sindicalizados"

@@ -124,6 +124,11 @@ namespace tiempo_libre.Services
             if (motivoNoLaborable != null)
                 return new ApiResponse<SolicitudReprogramacionDiaEmpresaDto>(false, null, motivoNoLaborable);
 
+            // Ni festivo ni descanso de su rol (15-dic-2026).
+            var motivoNoCapturable = await DiasNoCapturables.MotivoFechaNuevaAsync(_db, request.EmpleadoId, fechaNueva);
+            if (motivoNoCapturable != null)
+                return new ApiResponse<SolicitudReprogramacionDiaEmpresaDto>(false, null, motivoNoCapturable);
+
             if (!MotivosReprogramacionDiaEmpresa.EsValido(request.MotivoTipo))
             {
                 return new ApiResponse<SolicitudReprogramacionDiaEmpresaDto>(false, null,

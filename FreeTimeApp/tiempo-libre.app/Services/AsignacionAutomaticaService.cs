@@ -1012,14 +1012,17 @@ namespace tiempo_libre.Services
                 response.DistribucionPorSemanas = distribucionPorSemanas;
 
                 // Estadísticas generales
+                // Solo activos, igual que el proceso (que no asigna a las bajas).
                 var totalEmpleadosSindicalizados = await _db.Users
-                    .Where(u => u.Nomina.HasValue && u.GrupoId.HasValue && u.GrupoId > 0)
+                    .Where(u => u.Nomina.HasValue && u.GrupoId.HasValue && u.GrupoId > 0
+                                && u.Status == tiempo_libre.Models.Enums.UserStatus.Activo)
                     .CountAsync();
 
                 if (grupoIds?.Any() == true)
                 {
                     totalEmpleadosSindicalizados = await _db.Users
-                        .Where(u => u.Nomina.HasValue && u.GrupoId.HasValue && grupoIds.Contains(u.GrupoId.Value))
+                        .Where(u => u.Nomina.HasValue && u.GrupoId.HasValue && grupoIds.Contains(u.GrupoId.Value)
+                                    && u.Status == tiempo_libre.Models.Enums.UserStatus.Activo)
                         .CountAsync();
                 }
 
@@ -1065,10 +1068,13 @@ namespace tiempo_libre.Services
                 _logger.LogInformation("Obteniendo empleados sin asignación automática para año {Anio}", anio);
 
                 // Obtener empleados sindicalizados (con nómina y grupo)
+                // Solo activos (15-dic-2026): quien se dio de baja —p. ej. desde el
+                // cruce contra SAP— ya no va a recibir días y seguía saliendo aquí.
                 var empleadosQuery = _db.Users
                     .Include(u => u.Grupo)
                     .ThenInclude(g => g!.Area)
-                    .Where(u => u.Nomina.HasValue && u.GrupoId.HasValue && u.GrupoId > 0);
+                    .Where(u => u.Nomina.HasValue && u.GrupoId.HasValue && u.GrupoId > 0
+                                && u.Status == tiempo_libre.Models.Enums.UserStatus.Activo);
 
                 // Filtrar por área si se especifica
                 if (areaId.HasValue)

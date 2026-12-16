@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import useAuth from "@/hooks/useAuth";
 import { UserRole } from "@/interfaces/User.interface";
 import { fechasInvertidasSapService, type FechaInvertidaSap } from "@/services/fechasInvertidasSapService";
+import { BuscadorTabla, coincideBusqueda } from "./BuscadorTabla";
 
 /**
  * Permisos del archivo de SAP guardados con el día y el mes invertidos (2-dic-2026).
@@ -34,6 +35,7 @@ export const FechasInvertidasSapPanel = ({ onCambio }: { onCambio?: () => void }
   const [cargando, setCargando] = useState(false);
   const [abierto, setAbierto] = useState(false);
   const [seleccion, setSeleccion] = useState<Set<number>>(new Set());
+  const [busqueda, setBusqueda] = useState("");
   const [confirmando, setConfirmando] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [recarga, setRecarga] = useState(0);
@@ -86,7 +88,12 @@ export const FechasInvertidasSapPanel = ({ onCambio }: { onCambio?: () => void }
     );
   }
 
-  const todos = seleccion.size === registros.length;
+  // Con búsqueda, la tabla, "seleccionar todos" y el botón de corregir se
+  // limitan a lo que se ve: corregir nunca toca renglones escondidos.
+  const visibles = registros.filter((r) =>
+    coincideBusqueda(busqueda, r.nomina, r.nombre, r.nombreArea, r.nombreGrupo, r.clase));
+  const elegidos = visibles.filter((r) => seleccion.has(r.id)).map((r) => r.id);
+  const todos = visibles.length > 0 && elegidos.length === visibles.length;
   const alternar = (id: number) =>
     setSeleccion((prev) => {
       const s = new Set(prev);
@@ -97,7 +104,7 @@ export const FechasInvertidasSapPanel = ({ onCambio }: { onCambio?: () => void }
   const corregir = async () => {
     try {
       setGuardando(true);
-      const r = await fechasInvertidasSapService.corregir([...seleccion]);
+      const r = await fechasInvertidasSapService.corregir(elegidos);
       toast.success(`${r.corregidos} fecha(s) corregida(s)` + (r.duplicadosQuitados ? ` y ${r.duplicadosQuitados} repetido(s) quitado(s)` : ""));
       if (r.omitidos.length > 0) toast.warning(`No se cambió a ${r.omitidos.length}: ${r.omitidos.slice(0, 2).join("; ")}`);
       setRecarga((n) => n + 1);
@@ -133,6 +140,14 @@ export const FechasInvertidasSapPanel = ({ onCambio }: { onCambio?: () => void }
 
       {abierto && (
         <div className="space-y-3">
+          <div className="flex items-center gap-3 flex-wrap">
+            <BuscadorTabla valor={busqueda} onCambio={setBusqueda} />
+            {busqueda && (
+              <span className="text-xs text-gray-500">
+                {visibles.length} de {registros.length} registro(s)
+              </span>
+            )}
+          </div>
           <div className="overflow-x-auto max-h-96 overflow-y-auto border border-gray-200 rounded">
             <table className="w-full text-sm">
               <thead className="bg-gray-50 text-gray-600 text-left sticky top-0">
@@ -142,7 +157,13 @@ export const FechasInvertidasSapPanel = ({ onCambio }: { onCambio?: () => void }
                       type="checkbox"
                       aria-label="Seleccionar todos"
                       checked={todos}
-                      onChange={() => setSeleccion(todos ? new Set() : new Set(registros.map((r) => r.id)))}
+                      onChange={() =>
+                        setSeleccion((prev) => {
+                          const s = new Set(prev);
+                          visibles.forEach((r) => (todos ? s.delete(r.id) : s.add(r.id)));
+                          return s;
+                        })
+                      }
                     />
                   </th>
                   <th className="px-2 py-1.5 font-medium">Nómina</th>
@@ -156,7 +177,12 @@ export const FechasInvertidasSapPanel = ({ onCambio }: { onCambio?: () => void }
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {registros.map((r) => (
+                {visibles.length === 0 && (
+                  <tr>
+                    <td colSpan={9} className="px-2 py-3 text-center text-gray-500">Nadie coincide con «{busqueda}».</td>
+                  </tr>
+                )}
+                {visibles.map((r) => (
                   <tr key={r.id} className="hover:bg-gray-50 align-top">
                     <td className="px-2 py-1">
                       <input type="checkbox" aria-label={`Seleccionar ${r.nomina}`} checked={seleccion.has(r.id)} onChange={() => alternar(r.id)} />
@@ -186,15 +212,15 @@ export const FechasInvertidasSapPanel = ({ onCambio }: { onCambio?: () => void }
             </p>
             {confirmando ? (
               <div className="flex items-center gap-2">
-                <span className="text-sm text-gray-700">¿Corregir la fecha de {seleccion.size}?</span>
+                <span className="text-sm text-gray-700">¿Corregir la fecha de {elegidos.length}?</span>
                 <Button variant="outline" className="h-9" onClick={() => setConfirmando(false)} disabled={guardando}>Cancelar</Button>
                 <Button variant="continental" className="h-9" onClick={corregir} disabled={guardando}>
                   {guardando ? "Guardando..." : "Sí, corregir"}
                 </Button>
               </div>
             ) : (
-              <Button variant="outline" className="h-9" disabled={seleccion.size === 0} onClick={() => setConfirmando(true)}>
-                Corregir fecha de los seleccionados ({seleccion.size})
+              <Button variant="outline" className="h-9" disabled={elegidos.length === 0} onClick={() => setConfirmando(true)}>
+                Corregir fecha de los seleccionados ({elegidos.length})
               </Button>
             )}
           </div>

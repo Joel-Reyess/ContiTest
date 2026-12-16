@@ -461,6 +461,8 @@ export interface EmpleadosSindicalizadosRequest {
     GrupoId?: number;
     Page?: number;
     PageSize?: number;
+    /** true = sin dados de baja (rol semanal, constancias, permutas). */
+    SoloActivos?: boolean;
 }
 
 interface Area {

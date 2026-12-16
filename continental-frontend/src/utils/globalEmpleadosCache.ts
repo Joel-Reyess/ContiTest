@@ -37,12 +37,14 @@ export class GlobalEmpleadosCache {
     // Soportar claves compuestas cuando se consultan múltiples áreas desde el hook
     const anyReq = request as any;
     const composite = anyReq?._allAreas as string | undefined;
-    const { AreaId, GrupoId, Page = 1, PageSize = 25 } = request;
+    const { AreaId, GrupoId, Page = 1, PageSize = 25, SoloActivos } = request;
+    // La lista "solo activos" es otra consulta: no debe salir de la caché de "todos".
+    const activos = SoloActivos ? '_activos' : '';
     // Si viene _allAreas, úsalo para formar una clave única estable
     if (composite) {
-      return `${this.CACHE_VERSION}_ALL(${composite})_${GrupoId || 'all'}_${Page}_${PageSize}`;
+      return `${this.CACHE_VERSION}_ALL(${composite})_${GrupoId || 'all'}_${Page}_${PageSize}${activos}`;
     }
-    return `${this.CACHE_VERSION}_${AreaId || 'all'}_${GrupoId || 'all'}_${Page}_${PageSize}`;
+    return `${this.CACHE_VERSION}_${AreaId || 'all'}_${GrupoId || 'all'}_${Page}_${PageSize}${activos}`;
   }
 
   private isCacheValid(entry: GlobalCacheEntry): boolean {
