@@ -504,17 +504,28 @@ namespace tiempo_libre.Controllers
             if (areasIds != null && areasIds.Count == 0)
                 return Ok(new ApiResponse<object>(true, new List<object>()));
 
-            // Grupos y excepciones de manning se cargan una vez para los 12 meses.
-            // El rol sí se calcula mes por mes, con el mismo rango que la vista
-            // por semana, para que los dos den los mismos números.
-            var datos = await CargarGruposTiempoExtraAsync(anio, null, areasIds);
+            // El rol de cada grupo se calcula UNA vez para todo el año (16-dic-2026).
+            // Antes se recalculaba mes por mes —12 veces cada grupo— y la gráfica
+            // tardaba minutos. Y cada mes suma solo SUS días: antes sumaba semanas
+            // completas de lunes a domingo, así que enero traía días de diciembre
+            // del año anterior y las semanas de cambio de mes contaban en los dos.
+            var inicioAnio = new DateOnly(anio, 1, 1);
+            var finAnio = new DateOnly(anio, 12, 31);
+            var datos = await CargarGruposTiempoExtraAsync(inicioAnio, finAnio, areasIds);
+            var codigos = datos == null
+                ? new Dictionary<int, Dictionary<DateOnly, List<string>>>()
+                : await CodigosPorGrupoAsync(datos.Grupos, inicioAnio, finAnio);
 
             var resultado = new List<object>();
             for (int mes = 1; mes <= 12; mes++)
             {
-                var resumen = datos == null ? new List<ResumenSemanaDto>() : await ResumenTiempoExtraMesAsync(anio, mes, datos);
-                var totalExtra = resumen.Sum(r => r.HorasExtra);
-                var totalNormal = resumen.Sum(r => r.HorasNormales);
+                double totalExtra = 0, totalNormal = 0;
+                if (datos != null)
+                {
+                    var mesInicio = new DateOnly(anio, mes, 1);
+                    var mesFin = mesInicio.AddMonths(1).AddDays(-1);
+                    (totalNormal, totalExtra) = HorasDelRango(datos, codigos, mesInicio, mesFin);
+                }
                 resultado.Add(new
                 {
                     mes,
@@ -741,26 +752,42 @@ namespace tiempo_libre.Controllers
         private record ResumenSemanaDto(int Semana, double HorasExtra, double HorasNormales);
 
         /// <summary>
-        /// Calcula horas normales y extra por semana del mes usando la fórmula de WeeklyRoles.tsx.
+        /// Horas normales y extra por semana (lunes a domingo) de las semanas que
+        /// tocan el mes, con la fórmula del rol semanal (WeeklyRoles.tsx):
         /// horasNormales = personalTiempoNormal × 8  (sin cap por manning)
-        /// horasExtra = max(0, manning − personalTiempoNormal) × 8
-        /// personalTiempoNormal = empleados del grupo con turno 1/2/3/F (no descanso, no ausentes).
-        /// Aplica permutas aprobadas para sustituir el turno del patrón.
+        /// horasExtra = max(0, manning − personalTiempoNormal) × 8, solo el día que el grupo trabaja
+        /// personalTiempoNormal = empleados del grupo menos ausentes y descansos.
+        /// Los códigos de cada empleado y día son los del rol (permutas, permisos,
+        /// vacaciones, días por la empresa...).
         /// </summary>
         private async Task<List<ResumenSemanaDto>> CalcularResumenTiempoExtraMes(
             int anio, int mes, List<int>? areasIds)
         {
-            var datos = await CargarGruposTiempoExtraAsync(anio, mes, areasIds);
-            return datos == null ? new List<ResumenSemanaDto>() : await ResumenTiempoExtraMesAsync(anio, mes, datos);
+            var semanas = CalcularSemanasLunesDomingo(anio, mes);
+            var rangoInicio = semanas.First().Inicio;
+            var rangoFin = semanas.Last().Fin;
+
+            var datos = await CargarGruposTiempoExtraAsync(rangoInicio, rangoFin, areasIds);
+            if (datos == null) return new List<ResumenSemanaDto>();
+            var codigos = await CodigosPorGrupoAsync(datos.Grupos, rangoInicio, rangoFin);
+
+            return semanas
+                .Select(s =>
+                {
+                    var (normales, extra) = HorasDelRango(datos, codigos, s.Inicio, s.Fin);
+                    return new ResumenSemanaDto(s.Semana, extra, normales);
+                })
+                .ToList();
         }
 
         /// <summary>
-        /// Grupos y excepciones de manning para el cálculo de tiempo extra. mes = null
-        /// trae las excepciones de todo el año (resumen anual). null si no hay grupos.
+        /// Grupos y excepciones de manning para el cálculo de tiempo extra. Las
+        /// excepciones son de todos los meses que toca el rango (una semana puede
+        /// cruzar de mes o de año). null si no hay grupos.
         /// </summary>
         private sealed record DatosTiempoExtra(List<Grupo> Grupos, List<ExcepcionesManning> Excepciones);
 
-        private async Task<DatosTiempoExtra?> CargarGruposTiempoExtraAsync(int anio, int? mes, List<int>? areasIds)
+        private async Task<DatosTiempoExtra?> CargarGruposTiempoExtraAsync(DateOnly desde, DateOnly hasta, List<int>? areasIds)
         {
             var gruposQuery = _db.Grupos.Include(g => g.Area).AsQueryable();
             if (areasIds != null)
@@ -770,32 +797,25 @@ namespace tiempo_libre.Controllers
             if (!grupos.Any()) return null;
 
             var areasDeGrupos = grupos.Select(g => g.AreaId).Distinct().ToList();
-            var excepcionesQuery = _db.ExcepcionesManning
-                .Where(e => areasDeGrupos.Contains(e.AreaId) && e.Anio == anio && e.Activa);
-            if (mes.HasValue)
-                excepcionesQuery = excepcionesQuery.Where(e => e.Mes == mes.Value);
-            var excepciones = await excepcionesQuery.ToListAsync();
+            var excepciones = await _db.ExcepcionesManning
+                .Where(e => areasDeGrupos.Contains(e.AreaId) && e.Activa &&
+                            e.Anio >= desde.Year && e.Anio <= hasta.Year)
+                .ToListAsync();
 
             return new DatosTiempoExtra(grupos, excepciones);
         }
 
-        private async Task<List<ResumenSemanaDto>> ResumenTiempoExtraMesAsync(int anio, int mes, DatosTiempoExtra datos)
+        /// <summary>
+        /// Código de cada empleado y día, por grupo y fecha. Una llamada al cálculo
+        /// del rol por grupo cubre todo el rango.
+        /// </summary>
+        private async Task<Dictionary<int, Dictionary<DateOnly, List<string>>>> CodigosPorGrupoAsync(
+            List<Grupo> grupos, DateOnly inicio, DateOnly fin)
         {
-            var semanas = CalcularSemanasLunesDomingo(anio, mes);
-            var rangoInicio = semanas.First().Inicio;
-            var rangoFin = semanas.Last().Fin;
-            var grupos = datos.Grupos;
-            var excepcionesManning = datos.Excepciones.Where(e => e.Mes == mes).ToList();
-            var sinCodigos = new List<string>();
-
-            // Calcular el código de turno FINAL por empleado y día usando el
-            // mismo servicio que el rol semanal (WeeklyRoles). Una sola llamada
-            // por grupo cubre todo el rango del mes. Se agrupan por día para no
-            // recorrer el diccionario completo en cada día.
             var codigosPorGrupo = new Dictionary<int, Dictionary<DateOnly, List<string>>>();
             foreach (var grupo in grupos)
             {
-                var crudo = await _rolSemanal.CalcularCodigosTurnoGrupoAsync(grupo.GrupoId, rangoInicio, rangoFin);
+                var crudo = await _rolSemanal.CalcularCodigosTurnoGrupoAsync(grupo.GrupoId, inicio, fin);
                 var porDia = new Dictionary<DateOnly, List<string>>();
                 foreach (var kv in crudo)
                 {
@@ -805,66 +825,50 @@ namespace tiempo_libre.Controllers
                 }
                 codigosPorGrupo[grupo.GrupoId] = porDia;
             }
+            return codigosPorGrupo;
+        }
 
-            var resultado = new List<ResumenSemanaDto>();
+        /// <summary>
+        /// Manning del grupo para un día: la excepción activa de ESE mes (la del
+        /// grupo primero, luego la de toda el área) o el manning base del área.
+        /// Antes, en una semana que cruzaba de mes, todos sus días usaban la
+        /// excepción del mes elegido.
+        /// </summary>
+        private static double ManningDelDia(Grupo grupo, DateOnly dia, List<ExcepcionesManning> excepciones)
+        {
+            var delMes = excepciones.Where(e => e.Anio == dia.Year && e.Mes == dia.Month);
+            var exc = delMes.FirstOrDefault(e => e.GrupoId == grupo.GrupoId)
+                      ?? delMes.FirstOrDefault(e => e.AreaId == grupo.AreaId && e.GrupoId == null);
+            return (double)(exc?.ManningRequeridoExcepcion ?? grupo.Area?.Manning ?? 0);
+        }
 
-            foreach (var s in semanas)
+        /// <summary>Suma de horas normales y extra de todos los grupos entre dos fechas (inclusive).</summary>
+        private static (double Normales, double Extra) HorasDelRango(
+            DatosTiempoExtra datos, Dictionary<int, Dictionary<DateOnly, List<string>>> codigos,
+            DateOnly desde, DateOnly hasta)
+        {
+            double normales = 0, extra = 0;
+            foreach (var grupo in datos.Grupos)
             {
-                var diasSemana = Enumerable.Range(0, 7)
-                    .Select(i => s.Inicio.AddDays(i))
-                    .ToList();
-
-                double totalHorasNormales = 0;
-                double totalHorasExtra = 0;
-
-                foreach (var grupo in grupos)
+                if (!codigos.TryGetValue(grupo.GrupoId, out var porDia)) continue;
+                for (var dia = desde; dia <= hasta; dia = dia.AddDays(1))
                 {
-                    // Grupo primero, luego la de toda el área (GrupoId null): con manning
-                    // por grupo, la excepción de otro grupo ya no se toma como la del área.
-                    var excManning = excepcionesManning.FirstOrDefault(e => e.GrupoId == grupo.GrupoId)
-                        ?? excepcionesManning.FirstOrDefault(e => e.AreaId == grupo.AreaId && e.GrupoId == null);
-                    var manning = (double)(excManning?.ManningRequeridoExcepcion ?? grupo.Area?.Manning ?? 0);
+                    var manning = ManningDelDia(grupo, dia, datos.Excepciones);
                     if (manning <= 0) continue;
+                    if (!porDia.TryGetValue(dia, out var codigosDia) || codigosDia.Count == 0) continue;
 
-                    var codigos = codigosPorGrupo[grupo.GrupoId];
+                    int ausentes = codigosDia.Count(EsAusente);
+                    int descanso = codigosDia.Count(c => c == "D");
+                    int personalTiempoNormal = Math.Max(0, codigosDia.Count - ausentes - descanso);
 
-                    foreach (var dia in diasSemana)
-                    {
-                        // Misma fórmula que WeeklyRoles.tsx:
-                        //   ausentes  = códigos ∈ {E,A,R,M,V,P,G,H,O,S,T}
-                        //   descanso  = código "D"
-                        //   personalTiempoNormal = total − ausentes − descanso
-                        //   díaDescanso = nadie con turno de trabajo {1,2,3,F}
-                        var codigosDia = codigos.TryGetValue(dia, out var delDia) ? delDia : sinCodigos;
-
-                        if (codigosDia.Count == 0) continue;
-
-                        int ausentes = codigosDia.Count(EsAusente);
-                        int descanso = codigosDia.Count(c => c == "D");
-                        int personalTiempoNormal = Math.Max(0, codigosDia.Count - ausentes - descanso);
-
-                        // Fórmula WeeklyRoles: horasTiempoNormal se contabiliza
-                        // SIEMPRE (incluso en días donde el grupo descansa), igual
-                        // que personalTiempoNormal × 8 en la fila correspondiente
-                        // de WeeklyRoles. El cap por manning solo aplica cuando el
-                        // grupo realmente trabaja el día — si descansa, no hay
-                        // déficit (no se requieren turnos esa fecha).
-                        totalHorasNormales += personalTiempoNormal * 8;
-
-                        bool grupoTrabajaDia = codigosDia.Any(EsTurnoTrabajo);
-                        if (grupoTrabajaDia)
-                        {
-                            var deficit = manning - personalTiempoNormal;
-                            if (deficit > 0)
-                                totalHorasExtra += deficit * 8;
-                        }
-                    }
+                    // Igual que el rol semanal: las horas normales cuentan siempre;
+                    // el déficit contra el manning solo el día que el grupo trabaja.
+                    normales += personalTiempoNormal * 8;
+                    if (codigosDia.Any(EsTurnoTrabajo) && manning > personalTiempoNormal)
+                        extra += (manning - personalTiempoNormal) * 8;
                 }
-
-                resultado.Add(new ResumenSemanaDto(s.Semana, totalHorasExtra, totalHorasNormales));
             }
-
-            return resultado;
+            return (normales, extra);
         }
 
         // Códigos de turno de trabajo efectivo (cuentan como personal presente).
@@ -873,9 +877,11 @@ namespace tiempo_libre.Controllers
 
         // Códigos que representan ausencia (descuentan de personal tiempo normal),
         // igual que WeeklyRoles.tsx: E (incapacidad), A/R/M (APC), V (vacación),
-        // P/G/H/O (permisos), S (castigo), T (fuera de tiempo).
+        // C (día por la empresa reprogramado: también es día que no trabaja; antes
+        // contaba como presente, 16-dic-2026), P/G/H/O (permisos), S (castigo),
+        // T (fuera de tiempo).
         private static bool EsAusente(string c) =>
-            c == "E" || c == "A" || c == "R" || c == "M" || c == "V" ||
+            c == "E" || c == "A" || c == "R" || c == "M" || c == "V" || c == "C" ||
             c == "P" || c == "G" || c == "H" || c == "O" || c == "S" || c == "T";
 
         // ─── Helpers de carga ─────────────────────────────────────────────────
@@ -884,8 +890,13 @@ namespace tiempo_libre.Controllers
         {
             var q = _db.Users
                 .Where(u => u.Status == tiempo_libre.Models.Enums.UserStatus.Activo && u.GrupoId != null);
+            // Área del empleado o la de su grupo (16-dic-2026): Users.AreaId puede
+            // venir vacío o atrasado en los que entran por SAP, y el tiempo extra
+            // ya contaba por el área del grupo. Mismo criterio que la lista de
+            // empleados (Task #88).
             if (areasIds != null)
-                q = q.Where(u => u.AreaId.HasValue && areasIds.Contains(u.AreaId.Value));
+                q = q.Where(u => (u.AreaId.HasValue && areasIds.Contains(u.AreaId.Value)) ||
+                                 (u.GrupoId != null && areasIds.Contains(u.Grupo!.AreaId)));
 
             return await q
                 .Select(u => new EmpleadoLite { Id = u.Id, Nomina = u.Nomina, GrupoId = u.GrupoId, AreaId = u.AreaId })
