@@ -677,7 +677,9 @@ const WeeklyRoles = () => {
                 const shift = getShiftForDay(emp, day)?.toUpperCase() ?? '';
                 if (shift === 'E') inc++;
                 else if (['A', 'R', 'M'].includes(shift)) apc++;
-                else if (shift === 'V') vac++;
+                // C = día por la empresa reprogramado: tampoco viene a trabajar
+                // (antes contaba como disponible; 16-dic-2026).
+                else if (shift === 'V' || shift === 'C') vac++;
                 else if (['P', 'G', 'H', 'O'].includes(shift)) permiso++;
                 else if (shift === 'S') castigo++;
                 else if (shift === 'T') fueraTiempo++;
@@ -985,7 +987,7 @@ const WeeklyRoles = () => {
                             {[
                                 { label: "Inc – Incapacidad", key: "inc" as const, cls: "text-red-700 bg-red-50" },
                                 { label: "APC – Acc/Riesgo/Mat", key: "apc" as const, cls: "text-orange-700 bg-orange-50" },
-                                { label: "V – Vacaciones", key: "vac" as const, cls: "text-purple-700 bg-purple-50" },
+                                { label: "V/C – Vacaciones", key: "vac" as const, cls: "text-purple-700 bg-purple-50" },
                                 { label: "P – Permisos", key: "permiso" as const, cls: "text-green-700 bg-green-50" },
                                 { label: "C – Castigo/Suspensión", key: "castigo" as const, cls: "text-slate-700 bg-slate-50" },
                                 { label: "T – Fuera de tiempo", key: "fueraTiempo" as const, cls: "text-gray-700 bg-gray-50" },

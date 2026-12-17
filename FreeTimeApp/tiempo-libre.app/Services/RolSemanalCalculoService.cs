@@ -101,24 +101,20 @@ namespace tiempo_libre.Services
 
             // 1) Calendario real de empleados → turnosReales[fecha][empId]
             var turnosReales = new Dictionary<string, Dictionary<int, string>>();
-            var calendarioResponse = await _calendariosService.ObtenerCalendarioPorGrupoAsync(grupoId, inicioDt, finDt);
-            if (calendarioResponse.Success && calendarioResponse.Data != null)
+            // Una sola consulta y sin el tope de 31 días del servicio por empleado:
+            // con el tope, los rangos largos (dashboard de tiempo extra) se quedaban
+            // sin estos días y no daban lo mismo que el rol de cada semana.
+            foreach (var dia in await _calendariosService.ObtenerTiposActividadPorGrupoAsync(grupoId, inicio, fin))
             {
-                foreach (var empCalendario in calendarioResponse.Data)
-                {
-                    foreach (var dia in empCalendario.Dias)
-                    {
-                        var fechaStr = dia.Fecha.ToString("yyyy-MM-dd");
-                        if (!turnosReales.ContainsKey(fechaStr))
-                            turnosReales[fechaStr] = new Dictionary<int, string>();
-                        var fechaDia = DateOnly.FromDateTime(dia.Fecha);
-                        var turno = ResolverTurno(dia.TipoActividadDelDia, rolGrupo, fechaDia);
-                        // La "V" de este calendario es de la app, no del Excel.
-                        if (turno == "V" && MandaElExcel(fechaDia))
-                            turno = TurnosHelper.ObtenerTurnoParaFecha(rolGrupo, fechaDia);
-                        turnosReales[fechaStr][empCalendario.IdUsuarioEmpleadoSindicalizado] = turno;
-                    }
-                }
+                var fechaStr = dia.Fecha.ToString("yyyy-MM-dd");
+                if (!turnosReales.ContainsKey(fechaStr))
+                    turnosReales[fechaStr] = new Dictionary<int, string>();
+                var fechaDia = DateOnly.FromDateTime(dia.Fecha);
+                var turno = ResolverTurno(dia.TipoActividad, rolGrupo, fechaDia);
+                // La "V" de este calendario es de la app, no del Excel.
+                if (turno == "V" && MandaElExcel(fechaDia))
+                    turno = TurnosHelper.ObtenerTurnoParaFecha(rolGrupo, fechaDia);
+                turnosReales[fechaStr][dia.EmpleadoId] = turno;
             }
 
             // Calendario base del grupo (fallback)
